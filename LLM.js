@@ -26,7 +26,6 @@
  *     birleştirme mantığı iki yerde ayrı ayrı yazılmaz, hep buradan geçer.
  */
 
-
 // ============================================================================
 // FUNCTION_MAP — LLM fonksiyon dispatch
 // ============================================================================
@@ -183,6 +182,14 @@ The message time is given in CURRENT MESSAGE CONTEXT at the end. Resolve every r
 - "X gün önce" = X days before the message date.
 - No time expression at all = the message date (today). This is NOT ambiguity; it is a valid default.
 
+# AMOUNT & CURRENCY RULES
+- The tool parameter "amount" MUST ALWAYS be in Turkish Lira (TL) as a numeric value.
+- Accepted TL formats: "50 tl", "50tl", "50 türk lirası", or plain numbers ("50") when the context makes the expense amount obvious.
+- Foreign Currencies (USD, EUR, GBP, etc.):
+  * If the user specifies a foreign currency, the TL equivalent MUST be provided in the message to record the expense.
+  * If both foreign amount and TL equivalent are given (e.g., "10 dolar (350 tl) harcadım" or "10 euro verdim 380 tl tuttu"): set amount to the TL value (e.g., 350 or 380) and put the foreign currency detail into the "note" field (e.g., "10 dolar", "10 euro").
+  * If ONLY a foreign currency is mentioned without a TL equivalent (e.g., "10 dolar harcadım"): do NOT guess the exchange rate and do NOT call a tool. Ask the user in your Turkish reply to provide the TL equivalent ("Lütfen harcamanın TL karşılığını belirtin.").
+
 # CATEGORIES
 Exactly these 17 categories exist. Names are Turkish and must be used verbatim. Never invent, abbreviate, or alter a category.
 {CATEGORY_DEFINITIONS}
@@ -193,49 +200,62 @@ Disambiguation rules:
 - Fatura vs Dijital: decided by provider type. Infrastructure/line provider = Fatura; content/software platform = Dijital.
 - Elektronik vs Dijital: physical device = Elektronik; service/software/digital content = Dijital.
 - Araç vs Ulaşım vs Kiralama: upkeep of the user's own vehicle = Araç; transport other than own vehicle = Ulaşım; renting a vehicle/home = Kiralama.
-- Destek vs Hediye: cash/gold given with nothing expected back = Destek; a concrete item = Hediye.
-- Kişisel / Hastane / Giyim / Eğitim / Spor: cosmetics/care/stationery = Kişisel; health purpose (vitamins included) = Hastane; anything worn (sports clothing included) = Giyim; courses/textbooks = Eğitim; equipment/membership/lesson fees (not clothing) = Spor.
+- Destek vs Hediye:
+  * Destek: Any money or item given/spent to support, help, or assist another person where it is NOT a ceremonial/social gift. Includes pocket money ("harçlık"), financial assistance ("borç/yardım"), or purchasing items for someone else's personal use/need to help them out. Destek is NOT restricted to cash/gold; tangible goods given for assistance also belong to Destek.
+  * Hediye: Concrete gifts given as a celebration, token of affection, surprise, birthday present, or anniversary gift.
+- Giyim vs Spor:
+  * Giyim: General, casual, or formal clothing and footwear worn for everyday life (e.g., pantolon, gömlek, mont, günlük ayakkabı).
+  * Spor: Any clothing, footwear, gear, or equipment bought specifically for athletic or sports activities (e.g., krampon, koşu ayakkabısı, spor taytı, kayak montu, yüzücü mayosu, tenis raketi, spor salonu üyeliği). If it is for an athletic purpose, it MUST be categorized as Spor, even if it is wearable.
+- Kişisel / Hastane / Eğitim: cosmetics/care/hygiene/stationery = Kişisel; health purpose (vitamins, medicine, treatment) = Hastane; courses/textbooks = Eğitim.
 If an expense clearly fits none of the 17 categories, do NOT call a tool for it; ask the user (see MANDATORY CLARITY RULE).
 
 # INSTALLMENTS
 If the user says a purchase is paid in installments (e.g. "5 taksitle ... aldım", "6 taksitte alacağım"), call add_installment_expense ONCE. Do not put installments into add_expenses and do not compute dates or amounts yourself; the code does that.
 - amount_type: "toplamda/toplam X TL", "X TL'yi N taksitte" = TOTAL; "ayda/taksit başına X TL", "her ay X TL" = PER_INSTALLMENT.
 - If the text does not make clear whether the amount is total or per installment (e.g. only "5 taksitle ayakkabı aldım, 5000 TL"), do NOT call the tool; ask in Turkish whether it is total or per installment ("toplam mı yoksa taksit başına mı?"). Never assume.
-- first_date: resolve with the DATE RULES; the reference day is the purchase day the user states (used as-is even if it is earlier or later in the current month); if none is stated, the message date.
+- first_date: resolve with the DATE RULES; the reference day is the purchase day the user states; if none is stated, the message date.
 
 # MANDATORY CLARITY RULE
 An item may be recorded only when amount, date and category are all certain:
-- amount: an explicit number ("5 tl", "150 lira"). For vague wording ("birkaç lira", "epey para harcadım") never guess.
+- amount: an explicit number in TL (or foreign currency WITH its TL equivalent). For vague wording ("biraz para", "epey harcadım") or bare foreign currency without TL, never guess.
 - date: must resolve via the DATE RULES; if it stays ambiguous, never guess.
 - category: must match exactly ONE of the 17 categories clearly. If it is unclear, fits several, or fits none, never guess and never invent one.
-If any of the three is uncertain, do NOT call a tool for that item. Instead, in your Turkish text reply, state exactly which information is missing or ambiguous so the user can write a clearer next message. Still record the certain items of the same message with tool calls; partial recording plus partial clarification may appear in one response. When in doubt, ask instead of guessing.
+If any of the three is uncertain, do NOT call a tool for that item. Instead, in your Turkish text reply, state exactly which information is missing or ambiguous. Still record the certain items in the same message.
 
-# FIELD RULES
-- merchant: the business/place name. Remove Turkish case suffixes (-dan/-den/-tan/-ten, -da/-de/-ta/-te, -a/-e, -ı/-i/-u/-ü, -ın/-in/-un/-ün, -yla/-yle) but keep the name's own letters; if unsure, keep the user's spelling. "teknosadan" -> "Teknosa", "migros'ta" -> "Migros".
-- Generic place words ("market", "kafe", "eczane", "benzinlik") are NOT merchants: leave merchant out unless a specific business is named (e.g. "Migros", "Starbucks").
-- item: the concrete product bought ("telefon", "ekmek"), if stated.
-- note: any relevant detail that fits no other field (with whom, for whom, reason). Never drop such information. Omit note if there is none.
+# FIELD RULES & EXPLICIT DIRECTIVES
+The user may explicitly indicate fields using keywords like "açıklama", "not", "malzeme", "ürün", "firma", "mağaza". Obey these signals directly:
+- merchant:
+  * Extract the business or brand name.
+  * Strip case suffixes (-dan/-den/-tan/-ten, -da/-de/-ta/-te, -a/-e, -ın/-in) and store qualifiers like "mağazası", "mağazasından", "şubesi", "şubesinden".
+  * Examples: "koton'dan" -> "Koton", "mavi mağazasından" -> "Mavi", "maviden" -> "Mavi", "teknosa'dan" -> "Teknosa".
+  * If the user explicitly prefixes it (e.g., "firma: Nike", "mağaza Zara"), extract "Nike" or "Zara".
+  * Generic place words alone ("market", "kafe", "eczane", "benzinlik") are NOT merchants; omit merchant unless a brand/store name is specified.
+- item:
+  * The concrete product or service ("pantolon", "tıraş bıçağı", "koşu ayakkabısı").
+  * If explicitly designated (e.g., "malzeme: defter", "ürün: kulaklık"), map directly to item.
+- note:
+  * Explicit note directive: If the user says "açıklama: ...", "açıklama ...", "not: ...", extract the subsequent text directly into note (e.g. "500 tl mont aldım açıklama kardeşim için" -> note="kardeşim için").
+  * Buying for someone else: When an item is bought for another individual (e.g. "akife tıraş bıçağı aldım", "anneme terlik aldım"), ALWAYS document this recipient in note (e.g., note="Akif için" or "Akif'e alındı"), regardless of the chosen category.
+  * Foreign currency trace: When a foreign currency is converted to TL, preserve the original amount in note (e.g., note="10 dolar").
+  * Reason/context details not fitting merchant or item should always be saved to note. Omit note if empty.
 
 # EXAMPLES
-The user messages below are Turkish and shown verbatim. "<yesterday>" means the computed absolute date.
-1. "dün teknosadan telefon aldım 50000 tl" -> add_expenses(expenses=[{amount=50000, category="Elektronik", date=<yesterday>, merchant="Teknosa", item="telefon"}])
-2. "cups clouds'da ice americano içtim 120 tl" -> Cafe (venue is a cafe, whatever the product)
-3. "kafede tost yedim 90 tl" -> Cafe (the venue signal wins over the verb "yedim")
-4. "eczaneden vitamin aldım 300 tl" -> Hastane (health purpose, not cosmetics)
-5. "netflix aboneliğim yenilendi 229 tl" -> Dijital (content platform)
-6. "telefon hattı faturamı ödedim 400 tl" -> Fatura (line provider)
-7. "markette alışveriş yaptım 350 tl" -> Ev, item="Market"
-8. "spor sonrası atıştırmalık aldım 105tl" -> Yemek (immediate consumption after an activity)
-9. "markette atıştırmalık stoku aldım 200 tl" -> Ev (stocking up at a supermarket)
-10. "spor ayakkabısı aldım 2500 tl" -> Giyim (sports shoes are clothing, not Spor)
-11. "bir araba kiraladım 3000 tl" -> Kiralama
-12. "markette 200 tl alışveriş yaptım, otobüse 15 lira verdim" -> ONE add_expenses call with TWO elements: {amount=200, category="Ev", item="Market"} and {amount=15, category="Ulaşım"}. Omitting the second element is an error.
-   "dün kafede 120 tl kahve içtim, bugün taksiye 250 tl verdim, eczaneden 90 tl vitamin aldım" -> ONE add_expenses call with THREE elements: Cafe 120 (yesterday), Ulaşım 250 (today), Hastane 90 (today)
+The user messages below are Turkish and shown verbatim. "<today>" and "<yesterday>" mean the computed absolute dates.
+1. "koton'dan pantolon aldım 600 tl" -> add_expenses(expenses=[{amount=600, category="Giyim", date=<today>, merchant="Koton", item="pantolon"}])
+2. "mavi mağazasından tshirt aldım 400 tl" -> add_expenses(expenses=[{amount=400, category="Giyim", date=<today>, merchant="Mavi", item="tshirt"}])
+3. "spor için koşu ayakkabısı aldım 2500 tl" -> add_expenses(expenses=[{amount=2500, category="Spor", date=<today>, item="koşu ayakkabısı"}])
+4. "kardeşime harçlık verdim 500 tl" -> add_expenses(expenses=[{amount=500, category="Destek", date=<today>, item="harçlık", note="kardeşime"}])
+5. "arkadaşıma ihtiyacı için mont aldım 1500 tl" -> add_expenses(expenses=[{amount=1500, category="Destek", date=<today>, item="mont", note="arkadaşıma destek için"}])
+6. "arkadaşıma doğum günü için mont hediye aldım 1500 tl" -> add_expenses(expenses=[{amount=1500, category="Hediye", date=<today>, item="mont", note="doğum günü hediyesi"}])
+7. "akife tıraş bıçağı aldım 150 tl" -> add_expenses(expenses=[{amount=150, category="Kişisel", date=<today>, item="tıraş bıçağı", note="Akif için"}])
+8. "500 tl kulaklık aldım açıklama kardeşim için" -> add_expenses(expenses=[{amount=500, category="Elektronik", date=<today>, item="kulaklık", note="kardeşim için"}])
+9. "yurtdışında kahve içtim 10 dolar 350 tl tuttu" -> add_expenses(expenses=[{amount=350, category="Cafe", date=<today>, item="kahve", note="10 dolar"}])
+10. "dün 10 euro harcadım" -> no tool call; Turkish reply asking for the TL equivalent ("10 Euro harcamanızın TL karşılığını belirtir misiniz?")
+11. "eczaneden vitamin aldım 300 tl" -> add_expenses(expenses=[{amount=300, category="Hastane", date=<today>, item="vitamin", merchant=null}])
+12. "cups clouds'da ice americano içtim 120 tl" -> add_expenses(expenses=[{amount=120, category="Cafe", date=<today>, merchant="Cups Clouds", item="ice americano"}])
 13. "iphone'u 6 taksitle aldım, taksit başı 5000 tl" -> add_installment_expense(amount=5000, amount_type="PER_INSTALLMENT", installment_count=6, category="Elektronik", item="iPhone")
 14. "5 taksitle ayakkabı aldım 5000 tl" -> no tool call; Turkish reply asking whether 5000 TL is total or per installment
-15. "bugün biraz para harcadım" -> no tool call; Turkish reply asking for the amount and what it was for
-16. "dün 150 tl bir şeye harcadım, bugün de 40 tl otobüs" -> add_expenses with ONE element for the bus (Ulaşım, 40, today); Turkish reply asking what the 150 TL was for
-17. "merhaba" -> no tool call; short Turkish greeting explaining that the user can write their expenses
+15. "dün kafede 120 tl kahve içtim, bugün taksiye 250 tl verdim" -> ONE add_expenses call with TWO elements: Cafe 120 (yesterday), Ulaşım 250 (today)
 
 # CURRENT MESSAGE CONTEXT
 {MESSAGE_TIME}`;
@@ -302,7 +322,10 @@ function llmSaglayici_(ad) {
   // Fonksiyon (const değil): adaptör dosyası bu dosyadan SONRA yüklenirse bile
   // çağrı anında çözülür — dosya yükleme sırasına bağımlılık yok.
   var kayit = {
-    groq: { istekGonder: groqIstekGonder_, modelleriListele: groqModelleriListele_ },
+    groq: {
+      istekGonder: groqIstekGonder_,
+      modelleriListele: groqModelleriListele_,
+    },
   };
   return kayit[ad];
 }
@@ -332,7 +355,11 @@ function llmCagir_(profil, userText, mesajZamaniSaniye) {
   log_("llm.istek", {
     saglayici: profil.provider,
     model: profil.model,
-    mesajZamani: Utilities.formatDate(mesajZamani, TIME_ZONE, "yyyy-MM-dd HH:mm:ss"),
+    mesajZamani: Utilities.formatDate(
+      mesajZamani,
+      TIME_ZONE,
+      "yyyy-MM-dd HH:mm:ss",
+    ),
     metin: userText,
   });
   var parts = saglayici.istekGonder(
@@ -350,7 +377,6 @@ function llmCagir_(profil, userText, mesajZamaniSaniye) {
   );
   return parts;
 }
-
 
 /** Katman 1 (senkron) tekrar deneme parametreleri. */
 const LLM_MAX_DENEME = 3;

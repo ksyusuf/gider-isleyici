@@ -40,14 +40,19 @@ GENİŞLEMEZ. Kısıtlar:
   sebebi + ajan teşhis fonksiyonları"). Başka hiçbir fonksiyon uzaktan çalıştırılmaz —
   veri silme/yazma kabul edilemez.
 
-**Deploy açıklaması (kullanıcı kuralı, 2026-10-12):** bir agentic çalışmanın
-sonucunda yöneticinin isteğiyle deploy yapılırken `deploy.ps1 -Aciklama "..."`
-mutlaka yapılan işin KELİMESEL ÖZETİYLE (en fazla 200 karakter) verilir; boş
-bırakılmaz. Google, Apps Script API'sinde dağıtım `description` alanı için bir
-üst sınır yayımlamıyor (resmi `DeploymentConfig` referansında yalnızca "The
-description for this deployment." yazıyor; sınırı denemek canlı dağıtıma yeni
-versiyon bastığı için denenmedi) — 200 karakter bu yüzden kullanıcı kararıyla
-seçilmiş okunabilirlik sınırıdır ve betik fazlasını `...` ile kırpar.
+**Deploy betiği açıklaması ve zaman damgası (kullanıcı kuralı, 2026-11-11):**
+her agentic çalışma tamamlandığında `deploy.ps1` içindeki `$DEPLOY_ACIKLAMASI`
+son yapılan işi kelimesi kelimesine özetleyecek şekilde güncellenir (en fazla
+200 karakter; boş bırakılmaz). `$SON_DEPLOY_ZAMANI` da ilgili gün ve saatle,
+`yyyy-MM-dd HH:mm` dakika hassasiyetinde güncellenir. Bu dosya güncellemesi
+tek başına deploy izni değildir; deploy ve commit yalnızca geliştirici açıkça
+isterse yapılır. Geliştirici commit ister ve deploy da açıkça yapılacaksa,
+`$SON_DEPLOY_ZAMANI` commit'in tarih/saatine ayarlanır. Google, Apps Script
+API'sinde dağıtım `description` alanı için bir üst sınır yayımlamıyor (resmi
+`DeploymentConfig` referansında yalnızca "The description for this deployment."
+yazıyor; sınırı denemek canlı dağıtıma yeni versiyon bastığı için denenmedi) —
+200 karakter bu yüzden kullanıcı kararıyla seçilmiş okunabilirlik sınırıdır ve
+betik fazlasını `...` ile kırpar.
 
 ## Hafıza (memory) bootstrap — başka bilgisayar / yeni oturum için
 
@@ -1630,11 +1635,15 @@ açar). Ajan bunları kendi başına yapmaz. Son çare: kullanıcı editörden �
   en yüksek `@N` versiyonlu dağıtımı bulur (`@HEAD` hariç; yoksa yeni dağıtım
   OLUŞTURMADAN durur), `clasp push` + `clasp deploy -i <id>` yapar, sonucu listeler.
   Kullanım: `powershell -File .\deploy.ps1 -Aciklama "<özet>"` (opsiyonel
-  `-DeploymentId`). `-Aciklama` ≤200 karakter, boşsa tarih + son commit başlığı
-  kullanılır (bkz. "Deploy açıklaması" kuralı, en üstte).
+  `-DeploymentId`). `-Aciklama` ≤200 karakter, boşsa `$DEPLOY_ACIKLAMASI`
+  kullanılır (bkz. "Deploy betiği açıklaması ve zaman damgası" kuralı, en üstte).
   **Dosya UTF-8 BOM ile kaydedilmeli:** Windows PowerShell 5.1 BOM'suz dosyayı ANSI
   okuyup Türkçe karakterleri bozar (doğrulandı: `ü` → `Ǭ`); editör/araç BOM'u
-  silerse yeniden eklenmeli. Not: bu betik Fitness için GEREKMEZ.
+  silerse yeniden eklenmeli. Tarih doğrulamasında `TryParseExact` için `[ref]`
+  değişkeni `[datetime]` tipinde başlatılmalı; `$null` ile başlatmak Windows
+  PowerShell 5.1'de overload eşleşmesini bozuyor. Betik, son deploy zamanından
+  en az bir dakika geçmesini dakika hassasiyetinde denetler. Not: bu betik
+  Fitness için GEREKMEZ.
 
 - **DEPLOY DURUMU (2026-10-05, kullanıcının açık isteğiyle yapıldı):** `clasp
   push` + `clasp deploy -i AKfycbxf7f…qBPZqmBdmqQ` ile webhook'a bağlı
