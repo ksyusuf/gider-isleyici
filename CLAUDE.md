@@ -1611,6 +1611,20 @@ açar). Ajan bunları kendi başına yapmaz. Son çare: kullanıcı editörden �
 
 ## Sonraki oturum için açık sorular
 
+- **Kategorizasyon v2 (2026-11-29): PLAN AŞAMASINDA, kod değişikliği YOK.** Ön plan
+  `KATEGORIZASYON_MIMARISI_PLANLAMA.md` (29 yaprak / 10 grup, Kişi-Olay-Büyük Alım alanları, 5 destek sekmesi +
+  Analiz), uygulama planı `PLAN_KATEGORIZASYON_ENTEGRASYONU.md`. Kullanıcı kararları planın 10. bölümüne işlendi
+  (özet: Kategoriler sekmesi çalışma anında tek kaynak; ana sekme adı "GİDER VERİTABANI" koda sabit; yeni kolonlar
+  J=Kişi, K=Olay, L=Büyük Alım; Büyük Alım'da SAYISAL EŞİK YOK, LLM varlık türü listesine göre işaretler; eski/yeni
+  kayıt ayrımı ve pasif kategori satırı YOK, kullanıcı eski veriyi paralelde kendisi uyarlıyor; token optimizasyonu
+  şimdilik yok, öncelik doğru çıktı). Plan main `7153609` ("prompt iyileştirme": döviz kuralı, açık alan
+  yönergeleri, yeni örnekler) ile karşılaştırılıp güncellendi; bu prompt bölümleri v2'de korunur. Açık soru S20:
+  alıcı yalnızca `person`'a mı, `note`'a da mı yazılsın. Plan uygulamaya geçmek için bu cevabı ve kullanıcının açık
+  onayını bekliyor.
+  Planlama sırasında bulunan kritik nokta: `harcamaEkle`/`taksitliHarcamaEkle` kategoriyi `harfBuyukYap_` ile
+  normalize ettiği için "Tören ve Organizasyon" gibi içinde "ve" geçen adlar `dogrulaKategori_`'de reddedilir.
+  Uygulamada kategori doğrulaması `===` ile yapılmalı.
+
 - **[GEÇİCİ NOT — iş bitince SİL] `clasp run-function` kurulumu bekliyor:** `clasp run teshisRapor`
   şu an "Unable to run script function" veriyor (Teshis.js + executionApi uzakta mevcut; büyük olasılıkla
   token kapsamları/GCP). Kullanıcı standart GCP projesi bağlayınca: Apps Script API'yi aç → OAuth "Desktop"
