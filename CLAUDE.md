@@ -1618,9 +1618,11 @@ açar). Ajan bunları kendi başına yapmaz. Son çare: kullanıcı editörden �
   J=Kişi, K=Olay, L=Büyük Alım; Büyük Alım'da SAYISAL EŞİK YOK, LLM varlık türü listesine göre işaretler; eski/yeni
   kayıt ayrımı ve pasif kategori satırı YOK, kullanıcı eski veriyi paralelde kendisi uyarlıyor; token optimizasyonu
   şimdilik yok, öncelik doğru çıktı). Plan main `7153609` ("prompt iyileştirme": döviz kuralı, açık alan
-  yönergeleri, yeni örnekler) ile karşılaştırılıp güncellendi; bu prompt bölümleri v2'de korunur. Açık soru S20:
-  alıcı yalnızca `person`'a mı, `note`'a da mı yazılsın. Plan uygulamaya geçmek için bu cevabı ve kullanıcının açık
-  onayını bekliyor.
+  yönergeleri, yeni örnekler) ile karşılaştırılıp güncellendi; bu prompt bölümleri v2'de korunur. S20 kararı: alıcı
+  yalnızca `person`'a yazılır, `note`'a alıcı yazdıran kural kaldırılır.
+  **⛔ ENGEL (kullanıcı kuralı):** planın 11. bölümündeki "firma tanıma / F kolonundan kendini geliştiren bilinen firma
+  listesi" tartışması netleşip kararları plana işlenmeden geliştiricinin uygulama onayı KABUL EDİLMEZ — onay gelse
+  bile önce bu konu tartışılır.
   Planlama sırasında bulunan kritik nokta: `harcamaEkle`/`taksitliHarcamaEkle` kategoriyi `harfBuyukYap_` ile
   normalize ettiği için "Tören ve Organizasyon" gibi içinde "ve" geçen adlar `dogrulaKategori_`'de reddedilir.
   Uygulamada kategori doğrulaması `===` ile yapılmalı.

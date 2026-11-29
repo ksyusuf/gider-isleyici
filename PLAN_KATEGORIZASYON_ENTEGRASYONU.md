@@ -4,6 +4,8 @@
 > Bu dosya ön planı gerçek kodla karşılaştırır, kullanıcı kararlarını işler ve uygulama adımlarını verir.
 > **Durum (2026-11-29): plan, kullanıcı kararları işlendi (Bölüm 10).** Kod, Sheets, Script Properties ve canlı sistemde
 > hiçbir değişiklik yapılmadı. Uygulamaya geçmek için kullanıcının açık onayı gerekir.
+> **⛔ ENGEL:** Bölüm 11'deki "firma tanıma" tartışması netleşmeden geliştiricinin uygulama onayı **kabul edilmez**
+> (kullanıcı kuralı, 2026-11-29). Onay gelse bile önce Bölüm 11 tartışılıp kararlar bu dosyaya işlenir.
 > **Kod tabanı referansı:** main `7153609` ("prompt iyileştirme", 2026-11-11). Bu commit'teki prompt değişiklikleri
 > (döviz kuralı, açık alan yönergeleri, yeni Destek/Hediye ve Giyim/Spor kuralları, yeni örnekler) plana işlendi.
 
@@ -100,9 +102,9 @@ Telegram → Main.js doPost
 - **K5: Örnek 11 kendi kuralıyla çelişiyor.** `7153609`'daki "eczaneden vitamin aldım 300 tl" örneği `merchant=null` içeriyor;
   TOOL RULES ise "never send null, omit the parameter" diyor. `groqNullTemizle_` `null`'u attığı için kayıt bozulmuyor, ama örnek
   modele yanlış davranış öğretiyor. Prompt güncellemesinde `merchant` tamamen çıkarılır.
-- **K6: Alıcı bilgisi için iki yer olacak.** `7153609`'daki FIELD RULES, başkası için alınan her şeyde alıcının **her zaman
-  `note`'a** yazılmasını istiyor ("Akif için"). v2'deki `person` alanı bu bilginin yerini alıyor. İkisinin birlikte nasıl
-  kullanılacağı kullanıcıya soruldu (S20).
+- **K6: Alıcı bilgisi için iki yer olacaktı.** `7153609`'daki FIELD RULES, başkası için alınan her şeyde alıcının **her zaman
+  `note`'a** yazılmasını istiyor ("Akif için"). v2'deki `person` alanı bu bilginin yerini alıyor. Karar (S20): alıcı yalnızca
+  `person`'a yazılır, `note`'taki bu kural kaldırılır.
 
 ---
 
@@ -352,10 +354,9 @@ Değişecekler:
      (bilgisayar, telefon, tablet, televizyon), dayanıklı iş ekipmanı. Bakım, yakıt, aksesuar, kira, sarf malzemesi ve
      abonelik değildir. Emin değilsen gönderme; bu bir belirsizlik sayılmaz, soru sorma. Taksitli alımda tek çağrıda verilir,
      kod her taksite kopyalar. Liste prompt'ta tek yerde durur; gelir düzeyi değişse de güncelleme gerektirmez.
-   - `note`: mevcut "Buying for someone else → ALWAYS document the recipient in note" kuralı `person` ile çakışır (K6).
-     Kullanıcı kararına göre (S20) ya alıcı yalnızca `person`'a yazılır ve bu kural kaldırılır *(öneri)*, ya da ikisine birden yazılır.
-     "açıklama: …" gibi açık not yönergesi her durumda `note`'a gider (örnek: "kulaklık aldım açıklama kardeşim için" → note
-     "kardeşim için"; kişi açıkça belli olduğu için `person` da doldurulur).
+   - `note`: mevcut "Buying for someone else → ALWAYS document the recipient in note" kuralı **kaldırılır** (S20); alıcı yalnızca
+     `person`'a yazılır. `note` döviz izi, bağlam/sebep ve açık "açıklama: …" yönergesi için kalır. Açık yönerge her durumda
+     `note`'a gider (örnek: "kulaklık aldım açıklama kardeşim için" → note "kardeşim için"; kişi açıkça belli olduğu için `person` da doldurulur).
    - Faaliyet Gideri: `item` = nitelik (hosting, reklam…), `note` = iş/modelin adı, **note'un başında**, kullanıcının yazdığı şekliyle
      (serbest metin; sabit model listesi yok).
    - Market alışverişinde `item="Market"` alışkanlığı kaldırılır (kategori zaten Market).
@@ -364,7 +365,9 @@ Değişecekler:
 6. **EXAMPLES güncellemesi:**
    - Mevcut 15 örnek (`7153609`) korunur, şu değişikliklerle:
      - 4 "kardeşime harçlık", 5 "arkadaşıma ihtiyacı için mont", 6 "doğum günü için mont hediye", 7 "akife tıraş bıçağı",
-       8 "kulaklık … açıklama kardeşim için": kategoriler aynı kalır, alıcı `person`'a da yazılır (`note` S20'ye göre).
+       8 "kulaklık … açıklama kardeşim için": kategoriler aynı kalır, alıcı `person`'a yazılır. 4–7'de `note`'taki alıcı
+       ifadeleri ("kardeşime", "Akif için" …) çıkarılır (S20); 5 ve 6'da niyet/vesile bilgisi ("destek için", "doğum günü hediyesi")
+       `note`'ta kalabilir; 8'deki açık "açıklama" yönergesi `note`'ta kalır.
      - 11 "eczaneden vitamin": `Hastane` → **`Sağlık`**, `merchant=null` çıkarılır (K5).
      - 13 "iphone'u 6 taksitle": `major_purchase=true` eklenir.
      - 1, 2, 3, 9, 10, 12, 14, 15 değişmez (Giyim, Spor, Cafe, Ulaşım adları v2'de de var).
@@ -522,12 +525,108 @@ Gizli bilgi notu: okunan dosyalarda sır yok (anahtarlar Script Properties'ten o
 | S19 Eval koşucusu | Apps Script, TEST profili, parti parti elle |
 | Token | Şimdilik optimizasyon yok; öncelik doğru çıktı; `Örnekler` prompt'a dahil |
 
-**Kalan soru (main `7153609` ile ortaya çıktı):**
+| S20 Alıcı bilgisi | Yalnızca `person`'a yazılır; `note`'a alıcı yazdıran kural kaldırılır (`note` döviz izi, bağlam ve açık "açıklama:" yönergesi için kalır) |
 
-- **S20. Alıcı bilgisi `note`'a da yazılsın mı?** Mevcut prompt başkası için alınan her şeyde alıcıyı `note`'a yazdırıyor
-  ("Akif için"). v2'de alıcı `person` kolonuna gidecek. *Öneri:* alıcı yalnızca `person`'a yazılsın, `note`'taki bu kural kaldırılsın;
-  `note` "açıklama: …" yönergesi ve diğer ayrıntılar için kalsın. Alternatif: ikisine birden yazmak (tekrar eden bilgi, ama
-  Açıklama kolonunu okurken kimin için olduğu da görünür).
+**Uygulama onayı ENGELLİ:** Bölüm 11'deki firma tanıma tartışması netleşip kararları bu dosyaya işlenmeden geliştiricinin uygulama
+onayı kabul edilmez (kullanıcı kuralı). Sıra: Bölüm 11 tartışması → kararların işlenmesi → açık onay → Faz 0.
 
-Uygulamaya geçmek için bu sorunun cevabı ve kullanıcının açık onayı bekleniyor. Önerilen başlangıç: Faz 0 (test kopyası + Intl denemesi),
+---
+
+## 11. Tartışma konusu: firma tanıma ve kendini geliştiren firma listesi (⛔ engelleyici, netleşmedi)
+
+> Kullanıcı isteği (2026-11-29). Bu bölüm henüz bir tasarım değil, **tartışma gündemidir**. Aşağıdaki sorular kullanıcıyla
+> konuşulup kararlar 11.6'ya yazılmadan uygulamaya geçilmez.
+
+### 11.1 Problem
+
+- Kullanıcı yerel işletmelerden (ör. İstanbul'da butik bir kahveci) sık alışveriş yapıyor. Dil modeli global olduğu için bu özel
+  adları tanımayabiliyor: adı `merchant`'a yazmıyor, ekini doğru atamıyor ya da genel bir kelime sanıp atlıyor.
+- Bugün bunun tek yolu kullanıcının adı tırnakla ya da "firma: X" yönergesiyle belirtmesi. Kullanıcı bunu her seferinde yapmak istemiyor.
+- Fikir: `GİDER VERİTABANI`'nın Firma (F) kolonuna doğru yazılmış benzersiz firma adlarının bir kısmı her istekte prompt'a
+  "bilinen firmalar" olarak verilir. Kullanıcı bir firmayı birkaç kez düzgün kaydettikten sonra model o adı tanır. Liste veriyle
+  birlikte büyüdüğü için sistem zamanla kendini geliştirir.
+
+### 11.2 Mevcut durumla ilişkisi
+
+- Ön planın 2.8 kararı **"Firmalar tablosu eklenmeyecek"** diyor. Bu fikir yeni bir sekme açmadan, listeyi ana tablonun F
+  kolonundan türeterek bu kararla uyumlu kurulabilir. Ayrı bir sekme istenirse 2.8 kararının açıkça değiştirilmesi gerekir.
+- Benzer bir mekanizma `Kişiler` için zaten planda var (`{PEOPLE}`); fark, Kişiler'in elle bakılan bir tablo, firma listesinin ise
+  veriden türetilmesi.
+- Prompt'ta `7153609` ile gelen "firma: X" / "mağaza X" açık yönergesi var. Bu, ilk kayıt için doğal bir yol: ilk seferde
+  "firma: X" yazılır, sonraki seferlerde liste sayesinde gerekmez.
+- Eski verinin %46'sında Firma boş ve yazımlar tutarsız. Kullanıcının paralel yürüttüğü veri uyarlaması Firma kolonunu da
+  temizlerse liste ilk günden işe yarar.
+
+### 11.3 Netleştirilecek sorular
+
+**Tartışmaya başlanacak sorular (diğerleri büyük ölçüde bunlara bağlı):**
+- **B1. Liste nereden gelsin?** F kolonundan otomatik türetilsin mi, yoksa elle bakılan ayrı bir kaynak mı olsun (ön planın
+  "Firmalar tablosu eklenmeyecek" kararının değişmesi gerekir)? → aşağıdaki 1. soru
+- **B2. Hangi firmalar gönderilsin?** Ör. en az 2 kez geçmiş olanlar arasından sıklık ve yakınlığa göre ilk N. N kaç? → 2. soru
+- **B3. Firma adının yanında olağan kategorisi de verilsin mi** ("Cups Clouds → Cafe")? Kategori doğruluğunu artırabilir, ama
+  aynı firmadan farklı türde alışverişte modeli yanıltabilir. → 5. soru
+
+**Kullanıcının ilk düşündüğü seçenekler (2026-11-29, tartışmaya açık, karar değil):**
+- **Seçenek A:** her istekte Firma kolonunun benzersiz değerleri alınır, ilk 50 tanesi prompt'a verilir.
+- **Seçenek B:** liste Script Properties'e kaydedilir ve her 10–20 istekte bir güncellenir; aradaki isteklerde kayıtlı liste kullanılır.
+- Tartışılacak ayrıntılar: A'da "ilk 50"nin sıralama ölçütü (sıklık, yakınlık, alfabetik değil) ve 60 bin satırda her istekte
+  okuma süresi; B'de istek sayacının nerede tutulacağı (Script Property, eşzamanlı isteklerde kilit gerekip gerekmediği),
+  Script Property boyut sınırı (değer başına ~9 KB; 50 firma adı + kategori ipucu buna sığar) ve yeni bir firmanın listeye en geç
+  kaç istek sonra gireceği. Her iki seçenek de periyodik tetikleyici gerektirmiyor (kullanıcı kuralıyla uyumlu).
+
+**Tüm sorular:**
+
+1. **Kaynak:** Liste F kolonundan çalışma anında mı türetilsin (yeni sekme yok), yoksa elle bakılan ayrı bir kaynak mı olsun
+   (2.8 kararının değişmesi gerekir)? Ya da ikisinin karışımı (türetilmiş liste + Script Property'de küçük bir "her zaman dahil et" listesi)?
+2. **Hangi "bir kısmı":** 60 yılda binlerce firma birikir; hepsi gönderilemez. Seçim ölçütü ne olsun?
+   - en sık kullanılan N firma (N kaç: 50, 100, 200?)
+   - son X ayda kullanılanlar (yakınlık)
+   - sıklık ve yakınlığın birleşimi
+   - en az kaç kez geçmiş olmalı (tek seferlik yazım hatalarının listeye girmemesi için, ör. ≥2)
+3. **Yazım varyantları ve kanonik ad:** "Cups Clouds", "Cups&Clouds", "Cupsclouds" aynı firma. `harfBuyukYap_` her kelimenin
+   baş harfini büyüttüğü için bazı markaların doğal yazımı da değişiyor ("MediaMarkt" → "Mediamarkt"). Model, mesajda listedeki
+   bir ada yakın bir ifade görünce listedeki yazımı mı kullansın? Kod tarafında büyük/küçük harfe duyarsız birebir eşleşmeyle
+   kanonik yazıma çevirme yapılsın mı? `harfBuyukYap_`'ın firma adına uygulanması sürsün mü?
+4. **Takma adlar:** Kullanıcı bir yeri farklı adlarla anabilir ("bizim kahveci", kısaltmalar). Bunlar desteklenecek mi?
+   Desteklenecekse nerede tutulur (yeni tablo yok kuralı varken)?
+5. **Firma → olağan kategori ipucu:** Listede firma adının yanında o firmada en sık kullanılan kategori de verilsin mi
+   ("Cups Clouds → Cafe")? Kategori doğruluğuna katkısı büyük olabilir, ama aynı firmadan farklı kategoride alışveriş
+   (Migros'tan market ya da ev eşyası) modeli yanlış yönlendirebilir. Yalnızca "ipucu, kural değil" olarak mı verilsin?
+6. **Hatalı adın kendini pekiştirmesi:** Model bir kez yanlış bir ad yazarsa ("Teknos") ve bu listeye girerse sonraki kayıtları da
+   etkiler. Önlem ne olsun: en az geçme sayısı, kullanıcının F kolonunu düzenli temizlemesi, bir teşhis fonksiyonunun benzer adları
+   (olası varyantları) raporlaması?
+7. **Soğuk başlangıç:** Model adı tanımayıp `merchant`'ı boş bırakırsa ad listeye hiç girmez. Kullanıcı bu kaydı sheet'te elle
+   düzeltirse liste öğrenir. Bu yeterli mi, yoksa bot "firma algılanmadı" gibi bir geri bildirim mi vermeli?
+8. **Okuma maliyeti ve tazelik:** F kolonu her istekte okunursa 60 bin satırda gecikme artar. Seçenekler: her istekte okumak,
+   CacheService ile birkaç saatlik önbellek, ya da yazım anında güncellenen küçük bir özet (Script Property). Periyodik tetikleyici
+   kullanılmaz (kullanıcı kuralı). Hangi tazelik yeterli?
+9. **Prompt'taki yeri ve boyutu:** `{KNOWN_MERCHANTS}` yer tutucusu statik bölümde, `{MESSAGE_TIME}`'dan önce durur. Liste veriyle
+   değiştiği için önek önbelleklemesi azalır; token şu an öncelik değil, ama liste boyutu bir üst sınırla tutulmalı.
+10. **Genel kelime kuralıyla ilişkisi:** "market", "kafe", "eczane" tek başına firma değil. Listede adı genel bir kelime içeren
+    yerel firmalar ("Yıldız Market", "Köşe Kafe") bu kuralla çakışır mı?
+11. **Gizlilik:** Firma listesi her istekte Groq'a gider. Kullanıcı için sorun mu? (Mesajlarda zaten gidiyor.)
+12. **Kapsam ve sıra:** Bu özellik v2'nin parçası mı olsun (Faz 2 katalog katmanı + Faz 4 prompt), yoksa v2 canlıya alındıktan
+    ve Firma kolonu temizlendikten sonra ayrı bir faz mı?
+13. **Ölçüm:** Eval setine yerel firma adı içeren vakalar eklenip "merchant doğru yakalandı mı" metriği takip edilsin mi
+    (listeyle ve listesiz karşılaştırma)?
+
+### 11.4 Ajanın ilk görüşü (tartışma için, karar değil)
+
+- Kaynak olarak yeni sekme açmadan F kolonundan türetme, mevcut kararlarla en uyumlu ve en basit yol.
+- Seçim için "en az 2 kez geçmiş, sıklık + yakınlık sırasına göre ilk N" makul bir başlangıç; N eval ile ayarlanır.
+- Kanonik yazım için kod tarafında büyük/küçük harfe duyarsız birebir eşleşme yeterli; bulanık eşleşme (fuzzy) ilk sürümde gereksiz karmaşıklık.
+- Kategori ipucu değerli görünüyor, ama "ipucu" olarak etiketlenmeli ve eval ile ölçülmeli.
+- Uygulama sırası olarak v2 kategori geçişinden sonra ayrı bir faz daha güvenli: iki değişikliğin etkisi ayrı ölçülür.
+
+### 11.5 Plana olası etkileri (karara göre)
+
+- Faz 2: `firmaKatalogu_()` (F kolonundan türetme, seçim, önbellek).
+- Faz 3: `merchant` için kanonik yazıma çevirme (11.3-3 kararına göre).
+- Faz 4: `{KNOWN_MERCHANTS}` yer tutucusu ve FIELD RULES'ta "bilinen firma" kuralı.
+- Faz 5: `teshisKategorizasyon()`'a firma varyant raporu; eval'e yerel firma vakaları.
+- Bölüm 2.8 kararı (yalnızca ayrı kaynak seçilirse) ve Bölüm 9 riskleri.
+
+### 11.6 Kararlar
+
+_Henüz yok. Tartışma sonrası buraya yazılacak; ardından ilgili fazlar güncellenecek ve bu bölümün engel notu kaldırılacak._ Önerilen başlangıç: Faz 0 (test kopyası + Intl denemesi),
 ardından Faz 1–5 yerelde ve test kopyasında; canlıya alma (Faz 7) ayrıca onaylanır.
