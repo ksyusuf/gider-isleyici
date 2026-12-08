@@ -10,7 +10,7 @@
  * dizininde yaşar — bu dosya sadece bunları orkestre eden webhook girişidir.
  *
  * İlgili diğer dosyalar:
- *   - Config.js: CONFIG, SHEET_LAYOUT, TOOLS (LLM function declarations)
+ *   - Config.js: CONFIG, SHEET_LAYOUT, OLAYLAR, llmToolsOlustur_ (LLM function declarations)
  *   - Logging.js: log_ / logHata_
  *   - LLM.js: mesajiIsleVeYanitla_ / hataGeciciMi_ / LLM_YOGUN_KULLANICI_MESAJI
  *   - Telegram.js: sendTelegramMessage_ / islemKomut_

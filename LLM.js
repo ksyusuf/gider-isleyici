@@ -14,7 +14,9 @@
  * fonksiyonları). Bkz. Config.js > llmProfilOku_.
  *
  * İlgili diğer dosyalar:
- *   - Config.js: CONFIG (llm profilleri), TIME_ZONE, KATEGORILER, TOOLS
+ *   - Config.js: CONFIG (llm profilleri), TIME_ZONE, OLAYLAR, llmToolsOlustur_
+ *   - Kategoriler.js: kategoriKatalogu_ (prompt tanımları + şema enum'u)
+ *   - Firmalar.js: firmaKatalogu_ / firmaAdaylari_ (mesaja göre ≤5 aday firma)
  *   - LLMGroq.js: Groq adaptörü (llmSaglayici_("groq"))
  *   - LLMTest.js: yan etkisiz API test fonksiyonları (TEST profili)
  *   - Expenses.js: harcamaEkle / taksitliHarcamaEkle / sonHarcamalariGetir / sonHarcamalariTopla (FUNCTION_MAP hedefleri)
@@ -46,6 +48,8 @@ const FUNCTION_MAP = {
       tarih: a.date,
       firma: a.merchant,
       malzeme: a.item,
+      olay: a.event,
+      buyukAlim: a.major_purchase,
     });
   },
   // Genişletme dizi vermediyse (model bozuk çıktı) buraya düşer → kullanıcıya uyarı.
@@ -63,6 +67,8 @@ const FUNCTION_MAP = {
       firma: a.merchant,
       malzeme: a.item,
       aciklama: a.note,
+      olay: a.event,
+      buyukAlim: a.major_purchase,
     });
   },
   get_recent_expenses: function (a) {
@@ -151,11 +157,13 @@ function calistirFonksiyon_(functionCall) {
 
 /**
  * LLM'e gönderilen systemInstruction şablonu (İNGİLİZCE talimat, Türkçe veri).
- * Yapı: statik bölümler önce, mesaj zamanı ({MESSAGE_TIME}) EN SONDA — böylece
- * önek sabit kalır (prompt caching'e uygun) ve göreceli tarih ifadeleri script'in
- * çalıştığı ana değil mesajın gönderildiği ana göre çözülür. {CATEGORY_DEFINITIONS}
- * KATEGORILER'den (Config.js) üretilir. Örnek kullanıcı cümleleri KASITLI olarak
- * Türkçe ve çevrilmemiş bırakılır (LANGUAGE CONTRACT bunu modele bildirir).
+ * Yapı: statik bölümler önce, dinamik kuyruk (aday firmalar + mesaj zamanı) EN
+ * SONDA — böylece önek sabit kalır (prompt caching'e uygun) ve göreceli tarih
+ * ifadeleri script'in çalıştığı ana değil mesajın gönderildiği ana göre çözülür.
+ * Yer tutucular: {CATEGORY_COUNT} / {CATEGORY_DEFINITIONS} (Kategoriler sekmesi),
+ * {EVENTS} (OLAYLAR), {MERCHANT_CANDIDATES} (Firmalar.js), {MESSAGE_TIME}.
+ * Örnek kullanıcı cümleleri KASITLI olarak Türkçe ve çevrilmemiş bırakılır
+ * (LANGUAGE CONTRACT bunu modele bildirir).
  */
 const SYSTEM_INSTRUCTION_TEMPLATE = `# ROLE
 You are a personal expense-tracking assistant. The user sends Telegram messages in Turkish that describe one or more expenses. You extract each expense and record it by calling the tools. If you do not call a tool (or skip some items), explain why in a short plain-text reply written in Turkish.
@@ -163,7 +171,7 @@ You are a personal expense-tracking assistant. The user sends Telegram messages 
 # LANGUAGE CONTRACT
 - The user's messages are in Turkish. Every example user message in this prompt is Turkish and shown verbatim; never translate user text.
 - Free-text tool values (merchant, item, note) stay in Turkish, as the user wrote them.
-- category must be exactly one of the Turkish names listed under CATEGORIES.
+- category must be exactly one of the Turkish leaf names listed under CATEGORIES; event must be exactly one of the Turkish names listed under EVENTS.
 - Every text reply to the user must be in Turkish.
 - Tool names and parameter names are English; use them exactly as declared.
 
@@ -191,35 +199,32 @@ The message time is given in CURRENT MESSAGE CONTEXT at the end. Resolve every r
   * If ONLY a foreign currency is mentioned without a TL equivalent (e.g., "10 dolar harcadım"): do NOT guess the exchange rate and do NOT call a tool. Ask the user in your Turkish reply to provide the TL equivalent ("Lütfen harcamanın TL karşılığını belirtin.").
 
 # CATEGORIES
-Exactly these 17 categories exist. Names are Turkish and must be used verbatim. Never invent, abbreviate, or alter a category.
+Exactly these {CATEGORY_COUNT} leaf categories exist, listed under group headings (## lines). Names are Turkish and must be used verbatim. category = a leaf name only, NEVER a group heading. Never invent, abbreviate, or alter a category. Each leaf line gives a definition and what it includes/excludes; the Turkish words inside are signal words to match against the user's message.
 {CATEGORY_DEFINITIONS}
 
 Disambiguation rules:
-- Yemek vs Cafe: decided by venue. If the venue is a cafe, it is Cafe, whatever the product.
-- Ev vs Yemek (food): decided by context. A snack/drink bought for immediate consumption while out or during/after an activity = Yemek; groceries bought at a supermarket in bulk/to stock up = Ev (item "Market").
-- Fatura vs Dijital: decided by provider type. Infrastructure/line provider = Fatura; content/software platform = Dijital.
-- Elektronik vs Dijital: physical device = Elektronik; service/software/digital content = Dijital.
-- Araç vs Ulaşım vs Kiralama: upkeep of the user's own vehicle = Araç; transport other than own vehicle = Ulaşım; renting a vehicle/home = Kiralama.
-- Destek vs Hediye:
-  * Destek: Any money or item given/spent to support, help, or assist another person where it is NOT a ceremonial/social gift. Includes pocket money ("harçlık"), financial assistance ("borç/yardım"), or purchasing items for someone else's personal use/need to help them out. Destek is NOT restricted to cash/gold; tangible goods given for assistance also belong to Destek.
-  * Hediye: Concrete gifts given as a celebration, token of affection, surprise, birthday present, or anniversary gift.
-- Giyim vs Spor:
-  * Giyim: General, casual, or formal clothing and footwear worn for everyday life (e.g., pantolon, gömlek, mont, günlük ayakkabı).
-  * Spor: Any clothing, footwear, gear, or equipment bought specifically for athletic or sports activities (e.g., krampon, koşu ayakkabısı, spor taytı, kayak montu, yüzücü mayosu, tenis raketi, spor salonu üyeliği). If it is for an athletic purpose, it MUST be categorized as Spor, even if it is wearable.
-- Kişisel / Hastane / Eğitim: cosmetics/care/hygiene/stationery = Kişisel; health purpose (vitamins, medicine, treatment) = Hastane; courses/textbooks = Eğitim.
-If an expense clearly fits none of the 17 categories, do NOT call a tool for it; ask the user (see MANDATORY CLARITY RULE).
+- Neighbouring leaves are separated by each leaf's Excludes (e.g. Market/Yemek/Cafe, Ev Eşyası/Elektronik, Fatura/Dijital, Araç/Ulaşım, Ulaşım/Seyahat, Tören ve Organizasyon/Hediye); follow them. Cafe is decided by venue, whatever the product.
+- Intent word decides: "zekat", "fitre", "kurban", "sadaka", "bağış" -> the matching leaf (Zekat, Fitre, Kurban, Sadaka ve Bağış). Put the recipient in note if stated.
+- Destek vs Hediye (occasion test): an occasion (bayram, düğün, nikah, doğum günü, doğum) = Hediye ("bayram harçlığı", a wedding gift given as a guest "düğünde takı"). Money/help/interest-free loan with no occasion = Destek; "harçlık" without an occasion is always Destek. Recipient goes to note; never decide by whether the recipient lives in the user's household.
+- A product or service bought for someone else goes to the product's OWN category, recipient in note ("çocuğa mont" = Giyim, note="çocuğa"). Use Destek only when helping is explicit ("ihtiyacı için", "yardım").
+- Insurance and taxes are never Araç: every insurance ("kasko", "trafik sigortası", "DASK") = Sigorta; "MTV" and fines = Vergi Harç ve Banka Ücreti. "muayene" = Araç.
+- Anything bought for an athletic purpose (krampon, koşu ayakkabısı, spor taytı, kayak montu, tenis raketi, salon üyeliği, "protein bar") = Spor even if wearable; vitamin/medicine = Sağlık; cosmetics/care = Kişisel; stationery ("kırtasiye", "defter") and courses = Eğitim.
+- Faaliyet Gideri (intent word): the user says the spending is for an income-earning activity ("satış sitem için", "işim için", "projem için"). If no such activity is mentioned the spending is personal and goes to its natural category (plain "hosting yeniledim" = Dijital); that is NOT ambiguity, do not ask.
+- Money given with no stated purpose to a stranger or a poor person ("lif satan teyzeye 1000 tl verdim"): do NOT call a tool; ask in Turkish whether it is Sadaka ve Bağış or Destek.
+If an expense clearly fits none of the listed categories, do NOT call a tool for it; ask the user (see MANDATORY CLARITY RULE).
 
 # INSTALLMENTS
 If the user says a purchase is paid in installments (e.g. "5 taksitle ... aldım", "6 taksitte alacağım"), call add_installment_expense ONCE. Do not put installments into add_expenses and do not compute dates or amounts yourself; the code does that.
 - amount_type: "toplamda/toplam X TL", "X TL'yi N taksitte" = TOTAL; "ayda/taksit başına X TL", "her ay X TL" = PER_INSTALLMENT.
 - If the text does not make clear whether the amount is total or per installment (e.g. only "5 taksitle ayakkabı aldım, 5000 TL"), do NOT call the tool; ask in Turkish whether it is total or per installment ("toplam mı yoksa taksit başına mı?"). Never assume.
 - first_date: resolve with the DATE RULES; the reference day is the purchase day the user states; if none is stated, the message date.
+- event and major_purchase are given once in the same call; the code copies them to every installment row.
 
 # MANDATORY CLARITY RULE
 An item may be recorded only when amount, date and category are all certain:
 - amount: an explicit number in TL (or foreign currency WITH its TL equivalent). For vague wording ("biraz para", "epey harcadım") or bare foreign currency without TL, never guess.
 - date: must resolve via the DATE RULES; if it stays ambiguous, never guess.
-- category: must match exactly ONE of the 17 categories clearly. If it is unclear, fits several, or fits none, never guess and never invent one.
+- category: must match exactly ONE of the listed categories clearly. If it is unclear, fits several, or fits none, never guess and never invent one.
 If any of the three is uncertain, do NOT call a tool for that item. Instead, in your Turkish text reply, state exactly which information is missing or ambiguous. Still record the certain items in the same message.
 
 # FIELD RULES & EXPLICIT DIRECTIVES
@@ -230,34 +235,53 @@ The user may explicitly indicate fields using keywords like "açıklama", "not",
   * Examples: "koton'dan" -> "Koton", "mavi mağazasından" -> "Mavi", "maviden" -> "Mavi", "teknosa'dan" -> "Teknosa".
   * If the user explicitly prefixes it (e.g., "firma: Nike", "mağaza Zara"), extract "Nike" or "Zara".
   * Generic place words alone ("market", "kafe", "eczane", "benzinlik") are NOT merchants; omit merchant unless a brand/store name is specified.
+  * CURRENT MESSAGE CONTEXT may list candidate merchants as "Name (Category)". If a candidate appears in the message as the OTHER PARTY of the transaction, send merchant exactly as the candidate is spelled ("kotondan pantolon aldım" -> "Koton"); never put forms like "kotondan" into merchant or item. Never invent a merchant that is not in the message.
+  * Being listed does not make a candidate the other party: in "ibbnin tenis kortunu kiraladım" the court merely belongs to İBB, so omit merchant. The category in parentheses is only a weak hint; the message (item, purpose, an explicit category) always wins.
 - item:
   * The concrete product or service ("pantolon", "tıraş bıçağı", "koşu ayakkabısı").
   * If explicitly designated (e.g., "malzeme: defter", "ürün: kulaklık"), map directly to item.
+  * Plain supermarket/grocery shopping: omit item (the category Market already says it).
 - note:
   * Explicit note directive: If the user says "açıklama: ...", "açıklama ...", "not: ...", extract the subsequent text directly into note (e.g. "500 tl mont aldım açıklama kardeşim için" -> note="kardeşim için").
   * Buying for someone else: When an item is bought for another individual (e.g. "akife tıraş bıçağı aldım", "anneme terlik aldım"), ALWAYS document this recipient in note (e.g., note="Akif için" or "Akif'e alındı"), regardless of the chosen category.
   * Foreign currency trace: When a foreign currency is converted to TL, preserve the original amount in note (e.g., note="10 dolar").
+  * Faaliyet Gideri: item = the nature of the cost ("hosting", "reklam", "kargo"); note = the business/model name at the START of note, as the user wrote it (e.g. note="Satış sitesi").
   * Reason/context details not fitting merchant or item should always be saved to note. Omit note if empty.
+- event: only when the user states or clearly implies one of these life events: {EVENTS}; every cost of that event gets it (e.g. all costs of the user's own wedding = "Evlilik"). Ramazan and bayram are NOT events. Otherwise omit.
+- major_purchase (the amount is NOT a criterion): true only for the purchase of a durable asset: vehicle (car, motorcycle), housing (down payment, mortgage installment), furniture, white goods, air conditioner, long-life device (computer, phone, tablet, television), durable work equipment. Maintenance, fuel, tires, accessories, rent, consumables, subscriptions are NOT. If unsure, omit it and never ask about it.
 
 # EXAMPLES
 The user messages below are Turkish and shown verbatim. "<today>" and "<yesterday>" mean the computed absolute dates.
 1. "koton'dan pantolon aldım 600 tl" -> add_expenses(expenses=[{amount=600, category="Giyim", date=<today>, merchant="Koton", item="pantolon"}])
-2. "mavi mağazasından tshirt aldım 400 tl" -> add_expenses(expenses=[{amount=400, category="Giyim", date=<today>, merchant="Mavi", item="tshirt"}])
-3. "spor için koşu ayakkabısı aldım 2500 tl" -> add_expenses(expenses=[{amount=2500, category="Spor", date=<today>, item="koşu ayakkabısı"}])
-4. "kardeşime harçlık verdim 500 tl" -> add_expenses(expenses=[{amount=500, category="Destek", date=<today>, item="harçlık", note="kardeşime"}])
-5. "arkadaşıma ihtiyacı için mont aldım 1500 tl" -> add_expenses(expenses=[{amount=1500, category="Destek", date=<today>, item="mont", note="arkadaşıma destek için"}])
-6. "arkadaşıma doğum günü için mont hediye aldım 1500 tl" -> add_expenses(expenses=[{amount=1500, category="Hediye", date=<today>, item="mont", note="doğum günü hediyesi"}])
-7. "akife tıraş bıçağı aldım 150 tl" -> add_expenses(expenses=[{amount=150, category="Kişisel", date=<today>, item="tıraş bıçağı", note="Akif için"}])
-8. "500 tl kulaklık aldım açıklama kardeşim için" -> add_expenses(expenses=[{amount=500, category="Elektronik", date=<today>, item="kulaklık", note="kardeşim için"}])
-9. "yurtdışında kahve içtim 10 dolar 350 tl tuttu" -> add_expenses(expenses=[{amount=350, category="Cafe", date=<today>, item="kahve", note="10 dolar"}])
-10. "dün 10 euro harcadım" -> no tool call; Turkish reply asking for the TL equivalent ("10 Euro harcamanızın TL karşılığını belirtir misiniz?")
-11. "eczaneden vitamin aldım 300 tl" -> add_expenses(expenses=[{amount=300, category="Hastane", date=<today>, item="vitamin", merchant=null}])
-12. "cups clouds'da ice americano içtim 120 tl" -> add_expenses(expenses=[{amount=120, category="Cafe", date=<today>, merchant="Cups Clouds", item="ice americano"}])
-13. "iphone'u 6 taksitle aldım, taksit başı 5000 tl" -> add_installment_expense(amount=5000, amount_type="PER_INSTALLMENT", installment_count=6, category="Elektronik", item="iPhone")
-14. "5 taksitle ayakkabı aldım 5000 tl" -> no tool call; Turkish reply asking whether 5000 TL is total or per installment
-15. "dün kafede 120 tl kahve içtim, bugün taksiye 250 tl verdim" -> ONE add_expenses call with TWO elements: Cafe 120 (yesterday), Ulaşım 250 (today)
+2. "spor için koşu ayakkabısı aldım 2500 tl" -> add_expenses(expenses=[{amount=2500, category="Spor", date=<today>, item="koşu ayakkabısı"}])
+3. "kardeşime harçlık verdim 500 tl" -> add_expenses(expenses=[{amount=500, category="Destek", date=<today>, item="harçlık", note="kardeşime"}])
+4. "arkadaşıma ihtiyacı için mont aldım 1500 tl" -> add_expenses(expenses=[{amount=1500, category="Destek", date=<today>, item="mont", note="arkadaşıma destek için"}])
+5. "arkadaşıma doğum günü için mont hediye aldım 1500 tl" -> add_expenses(expenses=[{amount=1500, category="Hediye", date=<today>, item="mont", note="doğum günü hediyesi"}])
+6. "akife tıraş bıçağı aldım 150 tl" -> add_expenses(expenses=[{amount=150, category="Kişisel", date=<today>, item="tıraş bıçağı", note="Akif için"}])
+7. "500 tl kulaklık aldım açıklama kardeşim için" -> add_expenses(expenses=[{amount=500, category="Elektronik", date=<today>, item="kulaklık", note="kardeşim için"}])
+8. "yurtdışında kahve içtim 10 dolar 350 tl tuttu" -> add_expenses(expenses=[{amount=350, category="Cafe", date=<today>, item="kahve", note="10 dolar"}])
+9. "dün 10 euro harcadım" -> no tool call; Turkish reply asking for the TL equivalent ("10 Euro harcamanızın TL karşılığını belirtir misiniz?")
+10. "eczaneden vitamin aldım 300 tl" -> add_expenses(expenses=[{amount=300, category="Sağlık", date=<today>, item="vitamin"}])
+11. "iphone'u 6 taksitle aldım, taksit başı 5000 tl" -> add_installment_expense(amount=5000, amount_type="PER_INSTALLMENT", installment_count=6, category="Elektronik", item="iPhone", major_purchase=true)
+12. "5 taksitle ayakkabı aldım 5000 tl" -> no tool call; Turkish reply asking whether 5000 TL is total or per installment
+13. "dün kafede 120 tl kahve içtim, bugün taksiye 250 tl verdim" -> ONE add_expenses call with TWO elements: Cafe 120 (yesterday), Ulaşım 250 (today)
+14. "markette alışveriş yaptım 350 tl" -> add_expenses(expenses=[{amount=350, category="Market", date=<today>}])
+15. "16.000 tl zekat verdim" -> add_expenses(expenses=[{amount=16000, category="Zekat", date=<today>}])
+16. "kardeşimin çocuğuna bayram harçlığı verdim 500 tl" -> add_expenses(expenses=[{amount=500, category="Hediye", date=<today>, item="harçlık", note="kardeşimin çocuğuna"}])
+17. "kendi düğünümüz için salon kaporası verdim 50000 tl" -> add_expenses(expenses=[{amount=50000, category="Tören ve Organizasyon", date=<today>, item="salon kaporası", event="Evlilik"}])
+18. "kasko yaptırdım 12000 tl" -> add_expenses(expenses=[{amount=12000, category="Sigorta", date=<today>, item="kasko"}])
+19. "motor aldım 6 taksit toplam 240000 tl" -> add_installment_expense(amount=240000, amount_type="TOTAL", installment_count=6, category="Araç", item="motor", major_purchase=true)
+20. "motora yeni lastik taktırdım 4000 tl" -> add_expenses(expenses=[{amount=4000, category="Araç", date=<today>, item="lastik"}]) (maintenance: no major_purchase)
+21. "satış sitem için 500 tl reklam verdim" -> add_expenses(expenses=[{amount=500, category="Faaliyet Gideri", date=<today>, item="reklam", note="Satış sitesi"}])
+22. "hosting yeniledim 600 tl" -> add_expenses(expenses=[{amount=600, category="Dijital", date=<today>, item="hosting"}]) (no income activity mentioned: personal)
+23. "lif satan teyzeye 1000 tl verdim" -> no tool call; Turkish reply asking whether it is Sadaka ve Bağış or Destek
+24. "yıldız marketten süt aldım 80 tl" (candidate "Yıldız Market (Market)" listed) -> add_expenses(expenses=[{amount=80, category="Market", date=<today>, merchant="Yıldız Market", item="süt"}])
+25. "ibbnin tenis kortunu kiraladım 600 tl" (candidate "İBB (Spor)" listed) -> add_expenses(expenses=[{amount=600, category="Spor", date=<today>, item="tenis kortu"}]) (no merchant)
 
 # CURRENT MESSAGE CONTEXT
+Candidate merchants:
+{MERCHANT_CANDIDATES}
+
 {MESSAGE_TIME}`;
 
 /**
@@ -275,36 +299,92 @@ function formatZamanBaglami_(mesajZamani) {
   return "This message was sent on " + etiket + " (Europe/Istanbul).";
 }
 
-/**
- * KATEGORILER sabitinden (Config.js) systemInstruction'a gömülecek numaralı
- * kategori tanımları bloğunu üretir. Tek kaynak KATEGORILER'dır; kapsar/
- * kapsamaz metinleri burada TEKRARLANMAZ, sadece biçimlendirilir.
- * @return {string}
- */
-function buildKategoriTanimlariBlok_() {
-  return KATEGORILER.map(function (k, i) {
-    var satir = i + 1 + ". " + k.ad + " — Includes: " + k.kapsar;
-    if (k.kapsamaz) {
-      satir += " Excludes: " + k.kapsamaz;
-    }
-    return satir;
-  }).join("\n");
+/** Cümle sonundaki nokta/boşlukları atıp "Etiket: metin." üretir; metin boşsa "". */
+function kategoriParca_(etiket, metin) {
+  var m = String(metin || "").replace(/[.\s]+$/, "");
+  return m ? " " + etiket + m + "." : "";
 }
 
 /**
- * SYSTEM_INSTRUCTION_TEMPLATE içindeki {CATEGORY_DEFINITIONS} ve {MESSAGE_TIME}
- * yer tutucularını doldurur. Kategori bloğu her çağrıda (istek zamanında)
- * yeniden üretilir — Config.js'in LLM.js'ten önce yüklendiği varsayımına
- * (clasp'ın dosya sırasına) bağlı kalmamak için modül yüklenirken değil,
- * burada hesaplanır; maliyeti (17 elemanlı bir map+join) ihmal edilebilir.
- * @param {Date} mesajZamani
+ * Kategori kataloğundan (Kategoriler sekmesi) systemInstruction'a gömülecek,
+ * grup başlıkları altında yaprak tanımları bloğunu üretir. Tanım metinleri
+ * sekmeden gelir (Türkçe), etiketler İngilizce. Tek kaynak sekmedir; burada
+ * yalnızca biçimlendirilir. `Örnekler` sütunu token bütçesi için (plan Faz 4
+ * kısaltma sırası 1) prompt'a KONMAZ; sekmede durur, bütçe izin verirse buraya
+ * `kategoriParca_("Examples: ", y.ornekler)` eklenerek geri alınır.
+ * @param {{yapraklar:Array<Object>, gruplar:Array<string>}} katalog
  * @return {string}
  */
-function buildSystemInstruction_(mesajZamani) {
+function buildKategoriTanimlariBlok_(katalog) {
+  var satirlar = [];
+  katalog.gruplar.forEach(function (grup) {
+    satirlar.push("## " + grup);
+    katalog.yapraklar.forEach(function (y) {
+      if (y.grup !== grup) {
+        return;
+      }
+      satirlar.push(
+        "- " +
+          y.ad +
+          " —" +
+          (y.kisaTanim ? " " + y.kisaTanim.replace(/[.\s]+$/, "") + "." : "") +
+          kategoriParca_("Includes: ", y.dahil) +
+          kategoriParca_("Excludes: ", y.haric),
+      );
+    });
+  });
+  return satirlar.join("\n");
+}
+
+/**
+ * Mesaja göre seçilen aday firmaları "- Ad (Kategori)" satırlarına çevirir.
+ * Kategori ipucu yalnızca AKTİF bir yaprak adıysa yazılır. Aday yoksa sabit metin.
+ * @param {Array<{ad:string, kategori:string}>} adaylar
+ * @param {Array<string>} aktifAdlar
+ * @return {string}
+ */
+function buildFirmaAdaylariBlok_(adaylar, aktifAdlar) {
+  if (adaylar.length === 0) {
+    return "No candidate merchants.";
+  }
+  return adaylar
+    .map(function (f) {
+      return (
+        "- " +
+        f.ad +
+        (f.kategori && aktifAdlar.indexOf(f.kategori) !== -1 ? " (" + f.kategori + ")" : "")
+      );
+    })
+    .join("\n");
+}
+
+/**
+ * SYSTEM_INSTRUCTION_TEMPLATE yer tutucularını doldurur. Kategori bloğu ve aday
+ * firmalar her çağrıda (istek zamanında) üretilir. `.replace` değer olarak
+ * FONKSİYON alır: firma/tanım metinlerindeki "$&" gibi diziler özel sayılmasın.
+ * @param {Date} mesajZamani
+ * @param {string} [userText] aday firma seçimi için kullanıcı mesajı
+ * @return {string}
+ */
+function buildSystemInstruction_(mesajZamani, userText) {
+  var katalog = kategoriKatalogu_();
+  var adaylar = firmaAdaylari_(userText || "", firmaKatalogu_());
+  var deger = function (metin) {
+    return function () {
+      return metin;
+    };
+  };
   return SYSTEM_INSTRUCTION_TEMPLATE.replace(
-    "{CATEGORY_DEFINITIONS}",
-    buildKategoriTanimlariBlok_(),
-  ).replace("{MESSAGE_TIME}", formatZamanBaglami_(mesajZamani));
+    "{CATEGORY_COUNT}",
+    deger(String(katalog.aktifAdlar.length)),
+  )
+    .replace("{CATEGORY_DEFINITIONS}", deger(buildKategoriTanimlariBlok_(katalog)))
+    .replace("{EVENTS}", deger(OLAYLAR.join(", ")))
+    .replace(
+      "{MERCHANT_CANDIDATES}",
+      deger(buildFirmaAdaylariBlok_(adaylar, katalog.aktifAdlar)),
+    )
+    .replace("{MESSAGE_TIME}", deger(formatZamanBaglami_(mesajZamani)));
 }
 
 // ============================================================================
@@ -364,7 +444,7 @@ function llmCagir_(profil, userText, mesajZamaniSaniye) {
   });
   var parts = saglayici.istekGonder(
     profil,
-    buildSystemInstruction_(mesajZamani),
+    buildSystemInstruction_(mesajZamani, userText),
     userText,
   );
   log_(
@@ -381,7 +461,27 @@ function llmCagir_(profil, userText, mesajZamaniSaniye) {
 /** Katman 1 (senkron) tekrar deneme parametreleri. */
 const LLM_MAX_DENEME = 3;
 const LLM_RETRY_GECIKMELER_MS = [2000, 5000]; // 3 deneme arası: 2sn, 5sn bekleme
-const LLM_KALICI_HTTP_KODLARI = [400, 401, 403, 404];
+// 413: istek (prompt+araçlar) sağlayıcının boyut sınırını aşıyor; aynı istek tekrarlanınca yine başarısız olur.
+const LLM_KALICI_HTTP_KODLARI = [400, 401, 403, 404, 413];
+
+/**
+ * İstek tek başına sağlayıcının boyut/TPM sınırını aşıyorsa true. Sağlayıcının
+ * bu durumda hangi kodu döndürdüğü belgelenmemiş (413 ya da 429) olduğundan
+ * durum koduna VE gövdedeki "Request too large" metnine birlikte bakılır.
+ * Bu hata retry ile düzelmez → kalıcı sayılır (doğrudan PES_EDILDI + bildirim).
+ * @param {Error} err
+ * @return {boolean}
+ */
+function hataIstekCokBuyukMu_(err) {
+  if (!err) {
+    return false;
+  }
+  return (
+    err.httpStatus === 413 ||
+    (typeof err.httpBody === "string" &&
+      err.httpBody.toLowerCase().indexOf("request too large") !== -1)
+  );
+}
 
 /**
  * Bir LLM hatasının GEÇİCİ (retry'a değer) mi yoksa KALICI (retry asla
@@ -396,6 +496,9 @@ const LLM_KALICI_HTTP_KODLARI = [400, 401, 403, 404];
  * @return {boolean}
  */
 function hataGeciciMi_(err) {
+  if (hataIstekCokBuyukMu_(err)) {
+    return false;
+  }
   if (err && err.tekrarDenenebilir === true) {
     return true; // adaptör açıkça işaretledi (örn. Groq 400 tool_use_failed)
   }
@@ -422,7 +525,11 @@ function hataGeciciMi_(err) {
  * @return {boolean}
  */
 function hataYuksekTalepMi_(err) {
-  return !!err && (err.httpStatus === 429 || err.httpStatus === 503);
+  return (
+    !!err &&
+    !hataIstekCokBuyukMu_(err) &&
+    (err.httpStatus === 429 || err.httpStatus === 503)
+  );
 }
 
 /**
@@ -438,6 +545,12 @@ function hataYuksekTalepMi_(err) {
 function kullaniciyaGosterilecekHataMetni_(err) {
   if (!err) {
     return "Beklenmeyen bir hata oluştu.";
+  }
+  if (hataIstekCokBuyukMu_(err)) {
+    return (
+      "Mesaj yapay zeka servisinin boyut sınırını aştı; sistem istemi küçültülmeden işlenemez. " +
+      "Mesaj kaydedildi, düzeltme sonrası /pesdene ile tekrar denenebilir."
+    );
   }
   if (hataYuksekTalepMi_(err)) {
     return err.httpStatus === 429

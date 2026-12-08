@@ -2,13 +2,14 @@
  * ============================================================================
  * Gider İşleyici — Harcama Verisi: Sheets Erişimi ve İş Mantığı
  * ============================================================================
- * Google Sheets D:I sütunlarına (TARİH, TUTAR, FİRMA, TÜR, MALZEME, AÇIKLAMA)
- * okuma/yazma yapan yardımcı fonksiyonlar ve LLM'in çağıracağı asıl iş
+ * Google Sheets D:K sütunlarına (TARİH, TUTAR, FİRMA, TÜR, MALZEME, AÇIKLAMA,
+ * OLAY, BÜYÜK ALIM) okuma/yazma yapan yardımcı fonksiyonlar ve LLM'in çağıracağı asıl iş
  * mantığı fonksiyonları (harcamaEkle, sonHarcamalariGetir, sonHarcamalariTopla)
  * burada tutulur.
  *
  * İlgili diğer dosyalar:
- *   - Config.js: CONFIG, SHEET_LAYOUT, TOOLS (LLM function declarations)
+ *   - Config.js: CONFIG, SHEET_LAYOUT, OLAYLAR, llmToolsOlustur_ (LLM function declarations)
+ *   - Kategoriler.js: kategoriKatalogu_ (kategori doğrulaması)
  *   - Main.js: LLM/Telegram entegrasyonu, doPost giriş noktası, FUNCTION_MAP
  */
 
@@ -48,24 +49,17 @@ function getTargetSpreadsheet_() {
 }
 
 /**
- * Hedef sayfayı (tab) döndürür. CONFIG.sheetName boşsa ilk sayfa kullanılır.
+ * Ana harcama sayfasını (tab) döndürür: yalnızca ANA_SAYFA_ADI adıyla aranır,
+ * ilk sekmeye düşülmez (yeni sekmeler eklense de yanlış sayfaya yazılmaz).
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} spreadsheet
  * @return {GoogleAppsScript.Spreadsheet.Sheet}
  */
 function getTargetSheet_(spreadsheet) {
-  if (CONFIG.sheetName) {
-    var sheet = spreadsheet.getSheetByName(CONFIG.sheetName);
-    if (!sheet) {
-      throw new Error(
-        "'" + CONFIG.sheetName + "' adında bir sayfa bulunamadı.",
-      );
-    }
-    log_("sheets.sayfa", { kaynak: "SHEET_NAME", ad: sheet.getName() });
-    return sheet;
+  var sheet = spreadsheet.getSheetByName(ANA_SAYFA_ADI);
+  if (!sheet) {
+    throw new Error("'" + ANA_SAYFA_ADI + "' adında bir sayfa bulunamadı.");
   }
-  var ilk = spreadsheet.getSheets()[0];
-  log_("sheets.sayfa", { kaynak: "ilk-sayfa", ad: ilk.getName() });
-  return ilk;
+  return sheet;
 }
 
 /**
@@ -203,28 +197,48 @@ function dogrulaTutar_(tutar) {
 }
 
 /**
- * `tur`un (harfBuyukYap_ ile normalize edilmiş kategori) KATEGORILER
- * listesindeki kanonik isimlerden biriyle birebir eşleştiğini doğrular.
- * Üçüncü zorlama katmanı (bkz. Config.js > TOOLS > kategori enum'u ve
- * Main.js > systemInstruction KATEGORİLER bloğu): modelin şemaya/prompta
- * uyacağına güvenilmez.
+ * `tur`un `Kategoriler` sekmesindeki AKTİF yaprak adlarından biriyle BİREBİR
+ * (`===`) eşleştiğini doğrular. Üçüncü zorlama katmanı (enum + prompt'a ek):
+ * modelin şemaya/prompta uyacağına güvenilmez. Kategoriye harf normalizasyonu
+ * UYGULANMAZ ("Tören ve Organizasyon" gibi adlar bozulurdu).
  * @param {string} tur
  */
 function dogrulaKategori_(tur) {
-  var kategoriGecerliMi = KATEGORILER.some(function (k) {
-    return k.ad === tur;
-  });
-  if (!kategoriGecerliMi) {
+  var adlar = kategoriKatalogu_().aktifAdlar;
+  if (adlar.indexOf(tur) === -1) {
     throw new Error(
       "Geçersiz kategori: '" +
         tur +
         "'. Kategori şu listeden biri olmalı: " +
-        KATEGORILER.map(function (k) {
-          return k.ad;
-        }).join(", ") +
+        adlar.join(", ") +
         ".",
     );
   }
+}
+
+/**
+ * Olay verilmişse OLAYLAR'dan biriyle birebir eşleştiğini doğrular; boşsa "" döner.
+ * @param {*} olay
+ * @return {string}
+ */
+function dogrulaOlay_(olay) {
+  var o = (olay || "").toString().trim();
+  if (o && OLAYLAR.indexOf(o) === -1) {
+    throw new Error(
+      "Geçersiz olay: '" + o + "'. Olay şu listeden biri olmalı: " + OLAYLAR.join(", ") + ".",
+    );
+  }
+  return o;
+}
+
+/** Büyük Alım bayrağını boolean'a çevirir (yalnızca açıkça true ise true). */
+function buyukAlimMi_(deger) {
+  return deger === true || deger === "true";
+}
+
+/** Onay metnine eklenen Olay / Büyük Alım etiketleri (yalnızca dolu olanlar). */
+function ekEtiketler_(olay, buyukAlim) {
+  return (olay ? " · 🎉 " + olay : "") + (buyukAlim ? " · 🏷️ Büyük alım" : "");
 }
 
 /**
@@ -232,7 +246,7 @@ function dogrulaKategori_(tur) {
  * tarihe göre azalan sıralar. `harcamaEkle` ve `taksitliHarcamaEkle`
  * arasında paylaşılan ortak yazma mantığı.
  * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
- * @param {Array<*>} satirDegerleri [tarihDate, tutar, firma, tur, malzeme, aciklama]
+ * @param {Array<*>} satirDegerleri [tarihDate, tutar, firma, tur, malzeme, aciklama, olay, buyukAlim]
  * @return {number} Yazılan satırın 1-indeksli numarası.
  */
 function satirYaz_(sheet, satirDegerleri) {
@@ -288,7 +302,7 @@ function readTopRows_(sheet, adet) {
 
 /**
  * Yeni bir harcama satırı ekler ve tabloyu tarihe göre azalan sıralar.
- * @param {{tutar:number, kategori:string, aciklama?:string, tarih?:string, firma?:string, malzeme?:string}} args
+ * @param {{tutar:number, kategori:string, aciklama?:string, tarih?:string, firma?:string, malzeme?:string, olay?:string, buyukAlim?:boolean}} args
  * @return {string} Kullanıcıya gösterilecek onay metni.
  */
 function harcamaEkle(args) {
@@ -303,9 +317,12 @@ function harcamaEkle(args) {
   }
 
   var tarihDate = parseTarih_(args.tarih);
-  var firma = harfBuyukYap_(args.firma || "");
-  var tur = harfBuyukYap_(kategoriGirdi);
+  // Firma olduğu gibi (trim) yazılır: model bilinen firma listesindeki yazımı verir.
+  var firma = (args.firma || "").toString().trim();
+  var tur = kategoriGirdi;
   dogrulaKategori_(tur);
+  var olay = dogrulaOlay_(args.olay);
+  var buyukAlim = buyukAlimMi_(args.buyukAlim);
 
   var malzeme = args.malzeme ? harfBuyukYap_(args.malzeme) : "";
   var aciklama = harfBuyukYap_(args.aciklama || "");
@@ -317,6 +334,8 @@ function harcamaEkle(args) {
     firma: firma,
     malzeme: malzeme,
     aciklama: aciklama,
+    olay: olay,
+    buyukAlim: buyukAlim,
   });
 
   var t0 = Date.now();
@@ -329,6 +348,8 @@ function harcamaEkle(args) {
     tur,
     malzeme,
     aciklama,
+    olay,
+    buyukAlim,
   ]);
   log_("harcamaEkle.bitti", { satir: hedefSatir, sureMs: Date.now() - t0 });
 
@@ -338,7 +359,7 @@ function harcamaEkle(args) {
   if (aciklama) {
     ozet += " - " + aciklama;
   }
-  return ozet;
+  return ozet + ekEtiketler_(olay, buyukAlim);
 }
 
 /**
@@ -364,7 +385,11 @@ function sonHarcamalariGetir(args) {
     var tutar = paraFormatla_(Number(row[1] || 0));
     var tur = row[3] || "-";
     var aciklama = row[5] || "";
+    var olay = row[6] || "";
     var satir = "📅 " + tarih + " | 💰 " + tutar + " ₺ | " + tur;
+    if (olay) {
+      satir += " | 🎉 " + olay;
+    }
     if (aciklama) {
       satir += " | " + aciklama;
     }
@@ -412,7 +437,8 @@ function sonHarcamalariTopla(args) {
  * matematiği (tutar bölme, tarih hesaplama, numaralandırma) KASITLI olarak
  * kodda yapılır, LLM'e bırakılmaz — modelin çok adımlı aritmetikte
  * (N kez ay ekleme, doğru sıralama) hata yapma riski yüksektir.
- * @param {{tutar:number, tutarTipi:string, taksitSayisi:number, kategori:string, ilkTarih?:string, firma?:string, malzeme?:string, aciklama?:string}} args
+ * Olay / Büyük Alım her taksit satırına aynen kopyalanır.
+ * @param {{tutar:number, tutarTipi:string, taksitSayisi:number, kategori:string, ilkTarih?:string, firma?:string, malzeme?:string, aciklama?:string, olay?:string, buyukAlim?:boolean}} args
  * @return {string} Tüm taksitleri özetleyen TEK bir onay metni.
  */
 function taksitliHarcamaEkle(args) {
@@ -439,11 +465,13 @@ function taksitliHarcamaEkle(args) {
   if (!kategoriGirdi) {
     throw new Error("Kategori/tür bilgisi eksik.");
   }
-  var tur = harfBuyukYap_(kategoriGirdi);
+  var tur = kategoriGirdi;
   dogrulaKategori_(tur);
+  var olay = dogrulaOlay_(args.olay);
+  var buyukAlim = buyukAlimMi_(args.buyukAlim);
 
   var ilkTarihDate = parseTarih_(args.ilkTarih);
-  var firma = harfBuyukYap_(args.firma || "");
+  var firma = (args.firma || "").toString().trim();
   var malzeme = args.malzeme ? harfBuyukYap_(args.malzeme) : "";
   var kullaniciAciklamasi = harfBuyukYap_(args.aciklama || "");
 
@@ -479,6 +507,8 @@ function taksitliHarcamaEkle(args) {
       tur,
       malzeme,
       aciklama,
+      olay,
+      buyukAlim,
     ]);
     taksitler.push({ etiket: etiket, tarih: taksitTarihi });
   }
@@ -497,7 +527,8 @@ function taksitliHarcamaEkle(args) {
     paraFormatla_(birTaksitTutari) +
     " ₺ (toplam " +
     paraFormatla_(toplamTutar) +
-    " ₺)";
+    " ₺)" +
+    ekEtiketler_(olay, buyukAlim);
   var taksitMetinleri = taksitler.map(function (t) {
     return (
       t.etiket +

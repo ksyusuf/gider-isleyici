@@ -6,6 +6,7 @@
 > **Önceki durum (2026-12-07):** Plan kararları işlendi; Bölüm 11'deki firma tanıma tasarımı kullanıcı yanıtlarıyla netleşti (Script Properties'te 14 günlük önbellek).
 > Kod, Sheets, Script Properties ve canlı sistemde hiçbir değişiklik yapılmadı. Uygulamaya geçmek için kullanıcının
 > ayrıca açık onayı gerekir.
+> **Uygulama durumu (2026-12-08):** Faz 1–6 ve 8 kodu yerelde uygulandı (commit/deploy/kurulum çalıştırması YOK). Sapmalar ve token kapısı sonucu için `CLAUDE.md` > "Kategorizasyon v2 uygulandı". ~5,5k token hedefi (Faz 4 kapısı) 2026-12-08'de KULLANICI KARARIYLA KALDIRILDI: tek sınır Groq'un 8K'sı (ölçülen giriş ≈7,45k, resmi bir 5,5k sınırı yok — o bir AI önerisiydi).
 > **Kod tabanı referansı:** main `7153609` ("prompt iyileştirme", 2026-11-11). Bu commit'teki prompt değişiklikleri
 > (döviz kuralı, açık alan yönergeleri, yeni Destek/Hediye ve Giyim/Spor kuralları, yeni örnekler) plana işlendi.
 
@@ -189,8 +190,8 @@ Ayrıntı Bölüm 6. Bağımlılık: Faz 2–3.
 Groq konsolundan ölçülen bugünkü istekler (anahtar adı `FitnessKey`, aslında gider-isleyici'nin `gsk…` anahtarı; Fitness Gemini kullanır):
 giriş ≈ **4,4k**, çıkış (akıl yürütme dahil) ≈ 230–490 token. Tek istek giriş+çıkış 8K'yı aşarsa istek hiç kabul edilmez ve retry ile
 düzelmez (geçici sayılıp ~11 saat sonra `PES_EDILDI`). Bu yüzden Faz 4 sonunda `llmTest()` ile giriş token'ı ölçülür:
-hedef giriş **≤ ~5,5k** (çıkış payı için). Firma payı artık ≈ 60–90 token (≤5 aday), tüm liste (≈600–900) değil. Aşılırsa kısaltma sırası: (1) `Örnekler` kolonunu prompt'tan çıkar, (2) firma kategori ipucunu
-kaldır, (3) örnek sayısını azalt; kapı geçilmeden Faz 5'e ve canlıya geçilmez. Günlük 200K sınırı mevcut kullanımda (günde birkaç mesaj) bağlayıcı değil.
+tek sınır Groq'un 8K'sıdır (~~hedef ≤ 5,5k~~ 2026-12-08'de kullanıcı kararıyla kaldırıldı: AI önerisiydi, resmi sınır değil; ölçülen giriş ≈7,45k). Firma payı artık ≈ 60–90 token (≤5 aday), tüm liste (≈600–900) değil. Aşılırsa kısaltma sırası: (1) `Örnekler` kolonunu prompt'tan çıkar, (2) firma kategori ipucunu
+kaldır, (3) örnek sayısını azalt; (kapı kaldırıldı; kısaltma yalnızca 8K aşılma riski doğarsa). Günlük 200K sınırı mevcut kullanımda (günde birkaç mesaj) bağlayıcı değil.
 Statik bölümler başta, `{MESSAGE_TIME}` sonda kalır (Groq prompt önbelleğine uygun; önbellekli token'ların limitten sayılıp sayılmadığı doğrulanmadı).
 **Boyut aşımında Telegram bildirimi (2026-12-07):** Groq hata dokümanına göre (`console.groq.com/docs/errors`) 413 "Request Entity Too Large" (gövde çok büyük, aynı istek tekrarlanınca yine başarısız olur)
 retry'la düzelmeyen bir hatadır; 422 ve 429/500/502/503 yeniden denenebilir, 400/401/403/404 değiştirilmeden denenmez. **Dokümanda belgelenmemiş:** tek isteğin TPM sınırını aşması ("Request too large") hangi durum koduyla
@@ -492,7 +493,7 @@ Tasarımı engelleyen bir şey yok: `Tür="Faaliyet Gideri"` + `Açıklama`'nın
 |---|---|---|---|
 | R1 | K1: çok kelimeli kategoriler `harfBuyukYap_` yüzünden reddedilir | 3 kategori kaydedilemez | Faz 2'de doğrulamada `===`, birim testle kilitlenir |
 | R2 | `Kategoriler` sekmesinin elle bozulması (silme, ad değişikliği, boş Aktif) | Prompt/enum bozulur ya da tüm mesajlar hata verir (retry'a girer, kaybolmaz, ama saatlerce gecikebilir) | Uyarı modunda koruma, `teshisKategorizasyon`, okuma katmanında anlaşılır hata |
-| R3 | Prompt büyümesi (bugün ölçülen giriş ≈4,4k; tek istek tavanı 8K giriş+çıkış) | 8K aşılırsa istek kalıcı reddedilir (retry düzeltmez); aşılmasa da 429 artar | Faz 4 token bütçesi kapısı (≤ ~5,5k giriş), kısaltma sırası belirli |
+| R3 | Prompt büyümesi (bugün ölçülen giriş ≈4,4k; tek istek tavanı 8K giriş+çıkış) | 8K aşılırsa istek kalıcı reddedilir (retry düzeltmez); aşılmasa da 429 artar | Tek sınır 8K (5,5k kapısı kaldırıldı, 2026-12-08); kısaltma sırası belirli |
 | R13 | Groq'un tek istek TPM aşımında döndürdüğü durum kodu belgelenmemiş | Yanlış sınıflandırma: aşım geçici sanılırsa 11 saatlik boş retry | Gövde metni + 413 birlikte kontrol edilir (Faz 4); V7 ile gerçek yanıt gözlenir |
 | R4 | Büyük Alım'ın sınır durumları (ör. pahalı ama kısa ömürlü ürün, tek parça küçük mobilya) | Tutarsız bayrak | Kapalı varlık türü listesi + karşıt örnekler; eval'de ayrı metrik; liste prompt'ta tek yerde, gerektiğinde güncellenir |
 | R5 | Büyük tabloda sıralama/formül maliyeti (taksit başına ayrı sıralama + Analiz yeniden hesaplama) | `doPost` süresi uzar | 60k satır provası; gerekirse taksitte tek sıralama (ayrı küçük iyileştirme) |

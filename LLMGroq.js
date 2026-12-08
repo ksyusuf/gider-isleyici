@@ -10,7 +10,7 @@
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
-/** TOOLS şeması tip adlarını büyük harfle yazar ("OBJECT"); OpenAI/Groq küçük ister. */
+/** llmToolsOlustur_ şeması tip adlarını büyük harfle yazar ("OBJECT"); OpenAI/Groq küçük ister. */
 function groqKucukTip_(node) {
   if (Array.isArray(node)) return node.map(groqKucukTip_);
   if (node && typeof node === "object") {
@@ -79,7 +79,8 @@ function groqIstekGonderHam_(profil, systemMetni, userText, toolsDahil) {
     requestBody.reasoning_effort = profil.reasoningEffort;
   }
   if (toolsDahil) {
-    requestBody.tools = TOOLS.map(function (t) {
+    // Katalog aynı execution'da önbellekte (prompt ile aynı okuma).
+    requestBody.tools = llmToolsOlustur_(kategoriKatalogu_()).map(function (t) {
       return { type: "function", function: groqKucukTip_(t) };
     });
     requestBody.tool_choice = "auto";

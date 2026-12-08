@@ -26,9 +26,9 @@ param(
 # DAĞITIM VE DOĞRULAMA AYARLARI (Her deploy öncesi güncellenmelidir)
 # ==============================================================================
 # Format: "yyyy-MM-dd HH:mm"
-$SON_DEPLOY_ZAMANI = "2026-11-11 14:00"
+$SON_DEPLOY_ZAMANI = "2026-12-08 13:27"
 # Elle düzenleme yaparken açıklama buraya yazılabilir
-$DEPLOY_ACIKLAMASI = "deploy zamanı doğrulama düzeltmesi"
+$DEPLOY_ACIKLAMASI = "Kategorizasyon v2: 29 kategori (Kategoriler sekmesi), Olay/Büyük Alım, firma adayları, A1 tablo düzeni, Kandiller, Analiz; retry 2-4 dk aşamaları; 413 kalıcı hata"
 # ==============================================================================
 
 $ACIKLAMA_MAX_KARAKTER = 200

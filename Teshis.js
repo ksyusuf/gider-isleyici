@@ -418,7 +418,7 @@ function teshisWebhook() {
 }
 
 /**
- * Harcama tablosunun son N satırı (D:I) + muhtemel mükerrerler (bilgi amaçlı).
+ * Harcama tablosunun son N satırı (A:H) + muhtemel mükerrerler (bilgi amaçlı).
  * @param {number} [n] varsayılan 30, üst sınır 100
  */
 function teshisHarcamalar(n) {
@@ -435,6 +435,8 @@ function teshisHarcamalar(n) {
         tur: row[3],
         malzeme: teshisKisalt_(row[4]),
         aciklama: teshisKisalt_(row[5]),
+        olay: row[6],
+        buyukAlim: row[7],
       };
     });
     var sayac = {};
@@ -451,6 +453,133 @@ function teshisHarcamalar(n) {
     sonuc.hata = teshisKisalt_(err && err.message);
   }
   console.log("[teshisHarcamalar] " + JSON.stringify(sonuc));
+  return sonuc;
+}
+
+/**
+ * Kategorizasyon v2 tutarlılığı (salt-okunur): ana sekme + G1:H1 başlıkları,
+ * `Kategoriler` sekmesi (kopya ad, yasak karakter, grup=yaprak çakışması),
+ * ana tablodaki Tür/Olay değerlerinin geçerliliği ve firma listesi önbelleği.
+ * Bulgu kodları: K-01 ana sekme/başlık · K-02 katalog okunamıyor · K-03 kopya
+ * yaprak adı · K-04 yaprak adında virgül/eğik çizgi · K-05 grup adı yaprak adıyla
+ * aynı · K-06 Tür geçersiz (geçiş döneminde beklenir) · K-07 Olay geçersiz ·
+ * K-08 (bilgi) firma listesi.
+ * @return {{zaman:string, ozet:Object, bulgular:Array<Object>}}
+ */
+function teshisKategorizasyon() {
+  var bulgular = [];
+  var ekle = function (seviye, kod, aciklama, ilgili) {
+    bulgular.push({ seviye: seviye, kod: kod, aciklama: aciklama, ilgili: ilgili || [] });
+  };
+  try {
+    var ss = getTargetSpreadsheet_();
+    var ana = ss.getSheetByName(ANA_SAYFA_ADI);
+    if (!ana) {
+      ekle("HATA", "K-01", "'" + ANA_SAYFA_ADI + "' sekmesi bulunamadı.");
+    } else {
+      var basliklar = ana.getRange(SHEET_LAYOUT.START_ROW - 1, SHEET_LAYOUT.START_COL + 6, 1, 2).getValues()[0];
+      if (basliklar[0] !== "Olay" || basliklar[1] !== "Büyük Alım") {
+        ekle("UYARI", "K-01", "G1:H1 başlıkları 'Olay', 'Büyük Alım' değil: " + JSON.stringify(basliklar));
+      }
+    }
+
+    var katalog = null;
+    try {
+      katalog = kategoriKatalogu_();
+    } catch (err) {
+      ekle("HATA", "K-02", teshisKisalt_(err && err.message));
+    }
+
+    var kat = ss.getSheetByName(KATEGORI_SAYFA_ADI);
+    if (kat && kat.getLastRow() >= 2) {
+      var satirlar = kat.getRange(2, 1, kat.getLastRow() - 1, 2).getValues();
+      var yaprakAdlari = satirlar.map(function (r) {
+        return String(r[0]).trim();
+      }).filter(Boolean);
+      var sayac = {};
+      yaprakAdlari.forEach(function (a) {
+        sayac[a] = (sayac[a] || 0) + 1;
+      });
+      var kopyalar = Object.keys(sayac).filter(function (a) {
+        return sayac[a] > 1;
+      });
+      if (kopyalar.length) {
+        ekle("HATA", "K-03", "Kopya yaprak adı: " + kopyalar.join(", "));
+      }
+      var yasakli = yaprakAdlari.filter(function (a) {
+        return a.indexOf(",") !== -1 || a.indexOf("/") !== -1;
+      });
+      if (yasakli.length) {
+        ekle("HATA", "K-04", "Yaprak adında virgül/eğik çizgi: " + yasakli.join(" | "));
+      }
+      var cakisan = satirlar
+        .map(function (r) {
+          return String(r[1]).trim();
+        })
+        .filter(function (g, i, dizi) {
+          return g && yaprakAdlari.indexOf(g) !== -1 && dizi.indexOf(g) === i;
+        });
+      if (cakisan.length) {
+        ekle("HATA", "K-05", "Grup adı bir yaprak adıyla aynı: " + cakisan.join(", "));
+      }
+    }
+
+    if (ana && katalog && ana.getLastRow() >= SHEET_LAYOUT.START_ROW) {
+      var adet = ana.getLastRow() - SHEET_LAYOUT.START_ROW + 1;
+      var degerler = ana
+        .getRange(SHEET_LAYOUT.START_ROW, SHEET_LAYOUT.START_COL + 3, adet, 1)
+        .getValues();
+      var gecersizTurler = {};
+      var gecersizSayisi = 0;
+      degerler.forEach(function (r) {
+        var t = String(r[0]).trim();
+        if (t && katalog.aktifAdlar.indexOf(t) === -1) {
+          gecersizSayisi++;
+          gecersizTurler[t] = (gecersizTurler[t] || 0) + 1;
+        }
+      });
+      if (gecersizSayisi) {
+        ekle(
+          "UYARI",
+          "K-06",
+          gecersizSayisi + " satırın Tür değeri aktif yapraklarda yok (eski adlar uyarlanana kadar beklenir).",
+          Object.keys(gecersizTurler).slice(0, 10).map(function (t) {
+            return t + " (" + gecersizTurler[t] + ")";
+          }),
+        );
+      }
+      var olaylar = ana
+        .getRange(SHEET_LAYOUT.START_ROW, SHEET_LAYOUT.START_COL + 6, adet, 1)
+        .getValues();
+      var gecersizOlay = olaylar
+        .map(function (r) {
+          return String(r[0]).trim();
+        })
+        .filter(function (o, i, dizi) {
+          return o && OLAYLAR.indexOf(o) === -1 && dizi.indexOf(o) === i;
+        });
+      if (gecersizOlay.length) {
+        ekle("UYARI", "K-07", "OLAYLAR dışında Olay değerleri: " + gecersizOlay.join(", "));
+      }
+    }
+
+    var firma = firmaListesiOku_();
+    ekle(
+      "BILGI",
+      "K-08",
+      firma
+        ? "Firma listesi: " + firma.firmalar.length + " firma, " + firma.karakter + " karakter (sınır " + FIRMA_KAYIT_MAX_KARAKTER + "), tarih " + firma.tarih.toISOString() + "."
+        : "Firma listesi henüz oluşturulmamış (ilk istekte tembel üretilir).",
+    );
+  } catch (err) {
+    ekle("HATA", "K-00", teshisKisalt_(err && err.message));
+  }
+  var ozet = { HATA: 0, UYARI: 0, BILGI: 0 };
+  bulgular.forEach(function (b) {
+    ozet[b.seviye] = (ozet[b.seviye] || 0) + 1;
+  });
+  var sonuc = { zaman: new Date().toISOString(), ozet: ozet, bulgular: bulgular };
+  console.log("[teshisKategorizasyon] " + JSON.stringify(sonuc));
   return sonuc;
 }
 

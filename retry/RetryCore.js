@@ -6,14 +6,14 @@
  * LLM.js > llmIleTekrarDeneme_ (Katman 1) bir mesaj için art arda
  * LLM_MAX_DENEME kez denendiği halde GEÇİCİ bir hatayla (503, ağ hatası,
  * boş yanıt vb.) başarısız kalırsa, bu dosya o mesaja özel, TEK SEFERLİK bir
- * Apps Script trigger kurar (ilk kez 10 dakika sonrasına). Trigger
+ * Apps Script trigger kurar (ilk kez 2 dakika sonrasına). Trigger
  * ateşlendiğinde yine Katman 1 (3 hızlı deneme) çalışır; yine geçici bir
  * hatayla başarısız olursa BİR SONRAKİ AŞAMA için yeni bir tek seferlik
- * trigger kurulur. Aşama gecikmeleri RETRY_BACKOFF_DAKIKA: 10-20-40 dakika,
- * sonra 1-1-2-2-4 saat (toplam 8 aşama, ~11 saat 10 dakika — kısa/hızlı
- * geçici blipler için ilk üç aşama dakika mertebesinde, sürdürülebilir
- * sorunlar için son aşamalar saat mertebesinde, 2026-09-29 kullanıcı kararı).
- * Son (8.) aşama da başarısız olursa sistem PES EDER — 9. bir trigger
+ * trigger kurulur. Aşama gecikmeleri RETRY_BACKOFF_DAKIKA: 2-4-10-20-40 dakika,
+ * sonra 1-1-2-2-4 saat (toplam 10 aşama, ~11 saat 16 dakika — kısa/hızlı
+ * geçici blipler için ilk beş aşama dakika mertebesinde, sürdürülebilir
+ * sorunlar için son aşamalar saat mertebesinde, kullanıcı kararı).
+ * Son (10.) aşama da başarısız olursa sistem PES EDER — 11. bir trigger
  * KURULMAZ, satır `PES_EDILDI` durumuna işaretlenir (ASLA silinmez) ve
  * kullanıcıya hem bu mesaj için hem de kuyrukta biriken diğer pes-edilmiş
  * mesajlar için toplu bir bildirim gönderilir. Kalıcı bir HTTP hatası
@@ -101,14 +101,14 @@ const RETRY_DURUM = {
 };
 
 /**
- * Aşama gecikmeleri (dakika). Aşama 1→10dk, 2→20dk, 3→40dk, 4→1sa, 5→1sa,
- * 6→2sa, 7→2sa, 8→4sa (2026-09-29: ilk üç aşama kısa/hızlı geçici blipleri
- * hızlıca çözmek için eklendi, kullanıcı kararı — "1-1-2-2-4" dizisinin
- * BAŞINA 10-20-40 dakika eklendi). 8. aşamanın (4 saatlik beklemenin)
- * sonundaki deneme de başarısız olursa PES EDİLİR — 9. bir eleman/aşama YOK
- * (bkz. sonAsamaMi_).
+ * Aşama gecikmeleri (dakika). Aşama 1→2dk, 2→4dk, 3→10dk, 4→20dk, 5→40dk,
+ * 6→1sa, 7→1sa, 8→2sa, 9→2sa, 10→4sa (2026-09-29: 10-20-40 dakika, 2026-12-08:
+ * 2-4 dakika eklendi, kullanıcı kararı — Groq'un dakikalık token sınırına
+ * (8000 TPM, istek başına ≈7,7k) takılan istekler ilk 2-4 dakikada çözülsün diye).
+ * 10. aşamanın (4 saatlik beklemenin) sonundaki deneme de başarısız olursa PES
+ * EDİLİR — 11. bir eleman/aşama YOK (bkz. sonAsamaMi_). Toplam ≈ 11 sa 16 dk.
  */
-const RETRY_BACKOFF_DAKIKA = [10, 20, 40, 60, 60, 120, 120, 240];
+const RETRY_BACKOFF_DAKIKA = [2, 4, 10, 20, 40, 60, 60, 120, 120, 240];
 
 /** Trigger'ların çağıracağı, Apps Script'e kayıtlı giriş noktası fonksiyon adı. */
 const RETRY_HANDLER_FN_ADI = "zamanlanmisTekrarDenemeyiIsle";
@@ -124,7 +124,8 @@ const RETRY_MAX_SATIR_PER_TETIKLEME = 5;
  * kurulduktan SONRA hesaplanması (birkaç saniye) yüzünden, trigger vadeden biraz
  * ÖNCE ateşlenirse satır "henüz vadesi gelmedi" sayılıp tek seferlik trigger boşa
  * harcanmasın diye vade kontrolüne eklenen tolerans (2026-10-05). En kısa aşama
- * 10 dk olduğundan erken işleme riski yok.
+ * 2 dk (120 sn) olduğundan satır en fazla 90 sn erken işlenebilir; bu zararsızdır
+ * (yalnızca denemeyi biraz öne alır, aşama sayısını/sırayı bozmaz).
  */
 const RETRY_VADE_TOLERANSI_MS = 90 * 1000;
 
@@ -623,7 +624,7 @@ function zamanliTetikleyiciSil_(triggerId) {
  * için AZ ÖNCE (aynı doPost execution'ında, LLM çağrısından ÖNCE) eklediği
  * satırı bulup E:K kolonlarını doldurur — YENİ bir satır EKLEMEZ. O satır
  * (savunma amaçlı, normalde olmaması gereken bir durumda) bulunamazsa mesajı
- * kaybetmemek için tam bir satır olarak eklenir. 10 dakika sonrasına ilk
+ * kaybetmemek için tam bir satır olarak eklenir. 2 dakika sonrasına ilk
  * trigger'ı kurar.
  *
  * Trigger kurulumu (ScriptApp.newTrigger) BİLEREK kilit/sheet işlemlerinden

@@ -2,9 +2,10 @@
  * ============================================================================
  * Gider İşleyici — Konfigürasyon ve LLM Tool Şeması
  * ============================================================================
- * Sır/ortam bilgileri (CONFIG), sheet düzeni sabitleri (SHEET_LAYOUT), sabit
- * harcama kategorileri (KATEGORILER) ve LLM'e gönderilen function-calling
- * şemaları (TOOLS) burada tutulur.
+ * Sır/ortam bilgileri (CONFIG), sheet düzeni sabitleri (SHEET_LAYOUT), sekme
+ * adları, olay listesi (OLAYLAR) ve LLM'e gönderilen function-calling şemaları
+ * (llmToolsOlustur_) burada tutulur. Kategoriler artık kodda DEĞİL, `Kategoriler`
+ * sekmesindedir (bkz. Kategoriler.js).
  *
  * İlgili diğer dosyalar:
  *   - Expenses.js: Sheets erişim yardımcıları + harcamaEkle / sonHarcamalariGetir / sonHarcamalariTopla
@@ -50,8 +51,6 @@ const CONFIG = {
   testSpreadsheetId: PropertiesService.getScriptProperties().getProperty(
     "TEST_SPREADSHEET_ID",
   ),
-  // Boş bırakılırsa ilk sayfa (Sheets sekmesi) kullanılır.
-  sheetName: PropertiesService.getScriptProperties().getProperty("SHEET_NAME"),
   // Web App deployment'ının /exec URL'i. ScriptApp.getService().getUrl() editörden
   // elle çalıştırıldığında (gerçek bir web isteği bağlamı olmadan) güvenilir biçimde
   // /exec değil /dev (test deployment) URL'i döndürebiliyor; bu yüzden deploy sonrası
@@ -63,310 +62,196 @@ const CONFIG = {
 /** Saat dilimi: tarih biçimlendirme ve göreceli tarih hesapları için sabit. */
 const TIME_ZONE = "Europe/Istanbul";
 
+/** Ana harcama sekmesinin adı (koda sabit; ilk sekmeye/SHEET_NAME'e düşme yok). */
+const ANA_SAYFA_ADI = "GİDER VERİTABANI";
+
+/** Çalışma anında kategori kaynağı olan sekme (bkz. Kategoriler.js). */
+const KATEGORI_SAYFA_ADI = "Kategoriler";
+
 /**
- * Sheet'teki veri bloğunun konumu. Orijinal Python akışında (services/SheetsGoogle.py)
- * harcamalar D3:I3 aralığından itibaren ekleniyordu (D=TARİH, E=TUTAR, F=FİRMA,
- * G=TÜR, H=MALZEME, I=AÇIKLAMA). Gerçek tablonuz farklı bir satır/sütundan
- * başlıyorsa sadece bu sabitleri güncellemeniz yeterli.
+ * Yaşam olayları — TEK KAYNAK. Şema enum'u (llmToolsOlustur_) ve kurulumdaki
+ * veri doğrulaması buradan üretilir. Değiştirmek = kod + deploy +
+ * `kurulumDogrulamalariYenile()`. Ramazan/bayram olay DEĞİLDİR (Takvim'den türetilir).
+ */
+const OLAYLAR = [
+  "Evlilik",
+  "Yeni Ev",
+  "Doğum",
+  "Hac ve Umre",
+  "Cenaze",
+  "Tatil",
+  "Taşınma",
+];
+
+/**
+ * Sheet'teki veri bloğunun konumu: A=TARİH, B=TUTAR, C=FİRMA, D=TÜR, E=MALZEME,
+ * F=AÇIKLAMA, G=OLAY, H=BÜYÜK ALIM. Başlık 1. satırda, veri 2. satırdan başlar
+ * (2026-12-08'de eski D3 düzeninden taşındı; taşıma `Kurulum.js > kurulumAnaTabloTasi_`).
  */
 const SHEET_LAYOUT = {
-  START_ROW: 3,
-  START_COL: 4, // D sütunu
-  NUM_COLS: 6, // D..I
+  START_ROW: 2,
+  START_COL: 1, // A sütunu
+  NUM_COLS: 8, // A..H
 };
-
-// ============================================================================
-// KATEGORILER — sabit harcama kategorisi listesi
-// ============================================================================
-
-/**
- * Kanonik, sabit kategori listesi (bkz. apps-script/CLAUDE.md > madde 11,
- * kullanıcıyla 2026-08-31'de kesinleştirildi — yeniden tartışılmadan
- * korunmalı). TEK KAYNAK budur: `TOOLS`'taki `kategori` enum'u ve
- * `Main.js`'teki systemInstruction'a gömülen kategori tanımları buradan
- * üretilir, aksi halde iki yerde tutulan tanımlar zamanla birbirinden sapar.
- *
- * - `ad`: kanonik görünen isim; `harfBuyukYap_`'ın (Expenses.js) üreteceği
- *   tam title-case biçimde yazılır — hem LLM enum üyesi hem de sheet'e
- *   yazılacak literal TÜR değeri budur.
- * - `anahtar`: ASCII büyük-harf-alt-tire kimlik; bugün kullanılmıyor ama
- *   ileride bir `BUTCE_<KATEGORI>` Script Property anahtarı olarak
- *   kullanılabilsin diye şimdiden netleştirildi.
- * - `kapsar` (zorunlu) / `kapsamaz` (yalnızca karışabilen kategorilerde var):
- *   modelin doğal dil metnindeki sinyalleri (ürün adı, mekan adı, fiil,
- *   sağlayıcı tipi) doğru kategoriyle eşleştirebilmesi için gereken tanım —
- *   enum TEK BAŞINA (isim listesi) bunun için yeterli değildir.
- */
-const KATEGORILER = [
-  {
-    ad: "Ev",
-    anahtar: "EV",
-    kapsar:
-      "Household goods, furniture, home repair/maintenance, and supermarket/grocery " +
-      'shopping (for supermarket shopping set item to "Market").',
-    kapsamaz:
-      "Snacks/drinks bought for immediate consumption while out or during/after an " +
-      "activity (see Yemek).",
-  },
-  {
-    ad: "Yemek",
-    anahtar: "YEMEK",
-    kapsar:
-      "Meals eaten out or ordered in. Also snacks/drinks bought for immediate " +
-      "consumption while out or during/after an activity.",
-    kapsamaz:
-      "Anything eaten/drunk at a cafe: if the venue is a cafe, the category is Cafe " +
-      "whatever the product. Groceries bought in bulk/to stock up at a supermarket (see Ev).",
-  },
-  {
-    ad: "Cafe",
-    anahtar: "CAFE",
-    kapsar:
-      "Cafe spending for chatting/hanging out; if the venue is a cafe, it belongs " +
-      'here whatever the product (coffee, "tost", dessert).',
-  },
-  {
-    ad: "Spor",
-    anahtar: "SPOR",
-    kapsar:
-      "All sports activities: gym membership, lesson fees, sports equipment/gear.",
-    kapsamaz: "Sports clothing/shoes (see Giyim).",
-  },
-  {
-    ad: "Elektronik",
-    anahtar: "ELEKTRONIK",
-    kapsar:
-      "Physical electronic devices/products (phone, headphones, charger, etc.).",
-    kapsamaz: "Software/apps/digital services (see Dijital).",
-  },
-  {
-    ad: "Araç",
-    anahtar: "ARAC",
-    kapsar:
-      "Costs of the user's OWN vehicle: fuel, maintenance, repair, insurance, " +
-      'inspection ("muayene"), parking with own vehicle.',
-    kapsamaz:
-      "Vehicle rental (see Kiralama), transport other than own vehicle (see Ulaşım).",
-  },
-  {
-    ad: "Kişisel",
-    anahtar: "KISISEL",
-    kapsar: "Personal care/cosmetics and stationery/small office-home supplies.",
-  },
-  {
-    ad: "Destek",
-    anahtar: "DESTEK",
-    kapsar:
-      'Money given with nothing expected back: wedding/invitation cash or gold gifts ("takı"), ' +
-      'charity ("sadaka"), "zekat", interest-free loans given to others.',
-    kapsamaz: "Concrete gift items (see Hediye).",
-  },
-  {
-    ad: "Giyim",
-    anahtar: "GIYIM",
-    kapsar: "Clothing items (including sports clothing/shoes).",
-  },
-  {
-    ad: "Eğlence",
-    anahtar: "EGLENCE",
-    kapsar: "Organized entertainment: cinema, concert, game tickets.",
-    kapsamaz: "Chatting/hanging out at a cafe (see Cafe).",
-  },
-  {
-    ad: "Ulaşım",
-    anahtar: "ULASIM",
-    kapsar:
-      'Transport other than own vehicle: bus, metro, "akbil"/pass, taxi/Uber, ' +
-      "plane/train tickets.",
-  },
-  {
-    ad: "Hastane",
-    anahtar: "HASTANE",
-    kapsar:
-      'Health/medical costs: doctor, pharmacy ("eczane")/medicine/vitamins, treatment.',
-    kapsamaz: "Cosmetic/care products (see Kişisel).",
-  },
-  {
-    ad: "Hediye",
-    anahtar: "HEDIYE",
-    kapsar: "Concrete gift items.",
-    kapsamaz: "Cash/gold given with nothing expected back (see Destek).",
-  },
-  {
-    ad: "Eğitim",
-    anahtar: "EGITIM",
-    kapsar: "Education, courses, textbooks, etc.",
-  },
-  {
-    ad: "Kiralama",
-    anahtar: "KIRALAMA",
-    kapsar: "Renting a vehicle, home, or anything else (including house rent).",
-  },
-  {
-    ad: "Fatura",
-    anahtar: "FATURA",
-    kapsar:
-      "Mandatory recurring payments to infrastructure/line providers: electricity, " +
-      "water, natural gas, internet, phone line.",
-    kapsamaz: "Content/software platform subscriptions (see Dijital).",
-  },
-  {
-    ad: "Dijital",
-    anahtar: "DIJITAL",
-    kapsar:
-      "Netflix, Spotify, cloud storage, software/app subscriptions, digital " +
-      "game/app purchases (including one-off).",
-    kapsamaz:
-      "Physical device purchases (see Elektronik), infrastructure/line bills (see Fatura).",
-  },
-];
 
 // ============================================================================
 // TOOLS — LLM function declarations
 // ============================================================================
 
 /**
- * LLM'e her istekte gönderilen fonksiyon şemaları. Tool/parametre adları ve
- * description'lar İNGİLİZCE (Türkçe bitişik adlar modelde bozuluyordu, bkz.
- * CLAUDE.md); `category` enum değerleri TÜRKÇE (sheet'e literal yazılır). Kurallar
- * systemInstruction'da (LLM.js) TEK yerde tutulur — burada yalnızca kısa alan
- * anlamı + şema zorlaması (enum/required) var. Türkçe iç adlara çeviri:
- * LLM.js > FUNCTION_MAP.
+ * `category`/`event`/`major_purchase` ve serbest metin alanlarının şeması; iki
+ * ekleme aracı (add_expenses elemanı, add_installment_expense) aynı alanları paylaşır.
  */
-const TOOLS = [
-  {
-    name: "add_expenses",
-    description:
-      "Record one or more expense items in a SINGLE call: put EVERY expense of the " +
-      "message in the `expenses` array, one element per item (a single expense = a " +
-      "one-element array). Include only items whose amount, date and category are " +
-      "unambiguous; for the others do not add an element and ask the user (in Turkish).",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        expenses: {
-          type: "ARRAY",
-          description: "One element per expense item, in the order they appear.",
-          items: {
-            type: "OBJECT",
-            properties: {
-              amount: {
-                type: "NUMBER",
-                description: "Amount in TL as a plain number (e.g. 150).",
-              },
-              category: {
-                type: "STRING",
-                enum: KATEGORILER.map(function (k) {
-                  return k.ad;
-                }),
-                description: "Exactly one of the listed Turkish category names.",
-              },
-              date: {
-                type: "STRING",
-                description:
-                  "Absolute date YYYY-MM-DD, resolved against the message time. " +
-                  "Omit only if the user gave no date (today is then used).",
-              },
-              merchant: {
-                type: "STRING",
-                description:
-                  "Optional. Specific business name, Turkish suffixes removed.",
-              },
-              item: {
-                type: "STRING",
-                description: "Optional. Concrete product/item bought.",
-              },
-              note: {
-                type: "STRING",
-                description:
-                  "Optional. Relevant extra info that fits no other field. Omit if none.",
-              },
+function llmOrtakAlanSemasi_(aktifAdlar) {
+  return {
+    category: {
+      type: "STRING",
+      enum: aktifAdlar,
+      description: "Exactly one leaf category name; never a group name.",
+    },
+    merchant: {
+      type: "STRING",
+      description: "Optional. Specific business name, Turkish suffixes removed.",
+    },
+    item: {
+      type: "STRING",
+      description: "Optional. Concrete product/item bought.",
+    },
+    note: {
+      type: "STRING",
+      description:
+        "Optional. Relevant extra info that fits no other field. Omit if none.",
+    },
+    event: {
+      type: "STRING",
+      enum: OLAYLAR,
+      description: "Optional life event; omit unless stated or clearly implied.",
+    },
+    major_purchase: {
+      type: "BOOLEAN",
+      description:
+        "Optional. true only for durable-asset purchases per the rules.",
+    },
+  };
+}
+
+/**
+ * LLM'e her istekte gönderilen fonksiyon şemaları. Kategori enum'u `Kategoriler`
+ * sekmesinden gelen aktif yapraklardır (bu yüzden sabit değil fonksiyon). Tool/
+ * parametre adları ve description'lar İNGİLİZCE (Türkçe bitişik adlar modelde
+ * bozuluyordu); `category`/`event` enum değerleri TÜRKÇE (sheet'e literal yazılır).
+ * Kurallar systemInstruction'da (LLM.js) TEK yerde tutulur. Türkçe iç adlara
+ * çeviri: LLM.js > FUNCTION_MAP.
+ * @param {{aktifAdlar:Array<string>}} katalog kategoriKatalogu_() sonucu
+ * @return {Array<Object>}
+ */
+function llmToolsOlustur_(katalog) {
+  var ortak = llmOrtakAlanSemasi_(katalog.aktifAdlar);
+  var kalemOzellikleri = {
+    amount: {
+      type: "NUMBER",
+      description: "Amount in TL as a plain number (e.g. 150).",
+    },
+    date: {
+      type: "STRING",
+      description:
+        "Absolute date YYYY-MM-DD, resolved against the message time. " +
+        "Omit only if the user gave no date (today is then used).",
+    },
+  };
+  Object.keys(ortak).forEach(function (k) {
+    kalemOzellikleri[k] = ortak[k];
+  });
+
+  var taksitOzellikleri = {
+    amount: {
+      type: "NUMBER",
+      description:
+        "Amount in TL as stated by the user; its meaning is given by amount_type.",
+    },
+    amount_type: {
+      type: "STRING",
+      enum: ["TOTAL", "PER_INSTALLMENT"],
+      description:
+        "TOTAL if amount is the whole price, PER_INSTALLMENT if it is one installment.",
+    },
+    installment_count: {
+      type: "NUMBER",
+      description: "Number of installments, at least 2.",
+    },
+    first_date: {
+      type: "STRING",
+      description:
+        "Date of the first installment, absolute YYYY-MM-DD, resolved like the expenses[].date field.",
+    },
+  };
+  Object.keys(ortak).forEach(function (k) {
+    taksitOzellikleri[k] = ortak[k];
+  });
+
+  return [
+    {
+      name: "add_expenses",
+      description:
+        "Record one or more expense items in a SINGLE call: put EVERY expense of the " +
+        "message in the `expenses` array, one element per item (a single expense = a " +
+        "one-element array). Include only items whose amount, date and category are " +
+        "unambiguous; for the others do not add an element and ask the user (in Turkish).",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          expenses: {
+            type: "ARRAY",
+            description: "One element per expense item, in the order they appear.",
+            items: {
+              type: "OBJECT",
+              properties: kalemOzellikleri,
+              required: ["amount", "category"],
             },
-            required: ["amount", "category"],
           },
         },
+        required: ["expenses"],
       },
-      required: ["expenses"],
     },
-  },
-  {
-    name: "add_installment_expense",
-    description:
-      "Add ONE purchase paid in installments; the code splits it into rows, do NOT " +
-      "compute dates or amounts yourself. Call only when amount, amount_type, " +
-      "installment_count and category are unambiguous; otherwise ask the user (in Turkish).",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        amount: {
-          type: "NUMBER",
-          description:
-            "Amount in TL as stated by the user; its meaning is given by amount_type.",
-        },
-        amount_type: {
-          type: "STRING",
-          enum: ["TOTAL", "PER_INSTALLMENT"],
-          description:
-            "TOTAL if amount is the whole price, PER_INSTALLMENT if it is one installment.",
-        },
-        installment_count: {
-          type: "NUMBER",
-          description: "Number of installments, at least 2.",
-        },
-        category: {
-          type: "STRING",
-          enum: KATEGORILER.map(function (k) {
-            return k.ad;
-          }),
-          description: "Exactly one of the listed Turkish category names.",
-        },
-        first_date: {
-          type: "STRING",
-          description:
-            "Date of the first installment, absolute YYYY-MM-DD, resolved like the expenses[].date field.",
-        },
-        merchant: {
-          type: "STRING",
-          description: "Optional. Business/place name, Turkish suffixes removed.",
-        },
-        item: {
-          type: "STRING",
-          description: "Optional. Concrete product/item bought.",
-        },
-        note: {
-          type: "STRING",
-          description: "Optional. Extra info. Omit if none.",
-        },
+    {
+      name: "add_installment_expense",
+      description:
+        "Add ONE purchase paid in installments; the code splits it into rows, do NOT " +
+        "compute dates or amounts yourself. Call only when amount, amount_type, " +
+        "installment_count and category are unambiguous; otherwise ask the user (in Turkish).",
+      parameters: {
+        type: "OBJECT",
+        properties: taksitOzellikleri,
+        required: ["amount", "amount_type", "installment_count", "category"],
       },
-      required: ["amount", "amount_type", "installment_count", "category"],
     },
-  },
-  {
-    name: "get_recent_expenses",
-    description: "List the most recently added expenses.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        count: {
-          type: "NUMBER",
-          description: "How many to list. Optional, default 5.",
+    {
+      name: "get_recent_expenses",
+      description: "List the most recently added expenses.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          count: {
+            type: "NUMBER",
+            description: "How many to list. Optional, default 5.",
+          },
         },
+        required: [],
       },
-      required: [],
     },
-  },
-  {
-    name: "sum_recent_expenses",
-    description: "Sum the amounts of the N most recently added expenses.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        count: {
-          type: "NUMBER",
-          description: "How many recent expenses to sum.",
+    {
+      name: "sum_recent_expenses",
+      description: "Sum the amounts of the N most recently added expenses.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          count: {
+            type: "NUMBER",
+            description: "How many recent expenses to sum.",
+          },
         },
+        required: ["count"],
       },
-      required: ["count"],
     },
-  },
-];
+  ];
+}

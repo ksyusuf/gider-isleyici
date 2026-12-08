@@ -1392,7 +1392,7 @@ harness'ı kurmaya ÇALIŞILMAMALI, önce bu tablo denenmeli.
 
 | Kontrol edilecek | Nasıl (editörden elle çalıştır / Logger'a bak) |
 | --- | --- |
-| Aşama gecikmeleri (`RETRY_BACKOFF_DAKIKA`) | `sonrakiGecikmeDakika_(3)` çalıştır → `RETRY_BACKOFF_DAKIKA[2]` (40) ile aynı değeri döner (dizi değişirse referans da değişir, sabit sayı değil) |
+| Aşama gecikmeleri (`RETRY_BACKOFF_DAKIKA`) | `sonrakiGecikmeDakika_(3)` çalıştır → `RETRY_BACKOFF_DAKIKA[2]` (10) ile aynı değeri döner (dizi değişirse referans da değişir, sabit sayı değil) |
 | Son aşama tespiti | `sonAsamaMi_(RETRY_BACKOFF_DAKIKA.length)` → `true`; bir eksiği → `false` |
 | Hata sınıflandırması | `hataGeciciMi_({httpStatus:404})` → `false`; `hataGeciciMi_({})` → `true` |
 | "Yüksek talep"/kota tespiti | `hataYuksekTalepMi_({httpBody:'{"error":{"status":"UNAVAILABLE"}}'})` → `true`; `hataYuksekTalepMi_({httpStatus:429})` → `true` |
@@ -1610,9 +1610,131 @@ standart GCP bağlamak (ayrıca `clasp tail-logs` ile bugün göremediğimiz Clo
 açar). Ajan bunları kendi başına yapmaz. Son çare: kullanıcı editörden çalıştırıp
 çıktıyı yapıştırır.
 
+## Kategorizasyon v2 uygulandı — YALNIZCA YEREL KOD (2026-12-08); kurulum + deploy BEKLİYOR
+
+Kullanıcı "planı uygula" dedi (`PLAN_KATEGORIZASYON_ENTEGRASYONU.md`); plan o dosyada,
+kararlar orada (S1–S21). **Commit/push/clasp/deploy YAPILMADI**, Sheets'te ve canlı
+sistemde hiçbir değişiklik yok. Bu bölüm planın yerine geçmez, yalnızca uygulamada
+**plandan sapılan/yeni bulunan** noktaları ve sıradaki adımları yazar.
+
+**Yeni/değişen dosyalar:** `Kategoriler.js` (`kategoriKatalogu_`: `Kategoriler` sekmesi,
+aynı execution'da önbellekli), `Firmalar.js` (Script Properties `FIRMA_LISTESI`, 14 gün
+tembel yenileme, `firmaAdaylari_` ≤5 aday, asla hata fırlatmaz), `Kurulum.js`
+(`kurulumKategorizasyonKuru/Uygula/TakvimUzat/DogrulamalariYenile`, `KATEGORI_TOHUM`),
+`Config.js` (`KATEGORILER` ve `TOOLS` sabitleri KALDIRILDI → `llmToolsOlustur_(katalog)`,
+`ANA_SAYFA_ADI`, `OLAYLAR`, `SHEET_LAYOUT.NUM_COLS=8`, `CONFIG.sheetName` kalktı),
+`Expenses.js` (sabit ana sekme adı, kategori `===` doğrulaması ve `harfBuyukYap_` artık
+kategori/firmaya UYGULANMAZ, `dogrulaOlay_`, J/K yazımı, onay metni ve `/son`'a Olay),
+`LLM.js` (yeni şablon, `buildSystemInstruction_(mesajZamani, userText)` — imza değişti,
+`FUNCTION_MAP`'e `event`/`major_purchase`, 413 + "Request too large" kalıcı sınıflaması:
+`hataIstekCokBuyukMu_`), `LLMGroq.js`/`LLMTest.js` (yeni imza + 10 yeni `llmTest_*`),
+`Teshis.js` (`teshisKategorizasyon()`, `teshisHarcamalar` 8 kolon), `README.md`.
+
+**Plandan sapmalar / bilinçli yorumlar (yeniden tartışılmadan korunmalı, gerekçeli):**
+- **Prompt'tan `Örnekler` sütunu ÇIKARILDI** (planın token kapısı kısaltma sırası #1; sütun
+  sekmede duruyor, `buildKategoriTanimlariBlok_` içindeki not geri ekleme yerini gösterir).
+  Ayrıca 3 örnek çıkarıldı (mavi, cups clouds, düğün takısı), uyuşmazlık kuralları sıkıştırıldı
+  (komşu yapraklar her yaprağın Hariç'iyle ayrılıyor).
+- **TOKEN SINIRI: tek sınır Groq'un 8K'sıdır (kullanıcı kararı, 2026-12-08).** Plandaki "giriş ≤ ~5,5k"
+  hedefi bir YAPAY ZEKÂ ÖNERİSİYDİ, resmi bir sınır değil; KALDIRILDI, canlıya geçişi engellemez.
+  Eski ölçüm: prompt+araçlar 4,4k token; yeni **gerçek ölçüm (llmTest, 2026-12-08): girdi 7451–7460**,
+  çıktı 136–302. İstek başına ≈7,7k → dakikada 8000 TPM sınırının neredeyse tamamı: art arda iki istek
+  (<~60 sn) 429 alır. Kullanıcı bunu kabul etti ("istekler tekil çalışıyor"); 429 Katman 2'ye düşer
+  (artık ilk tekrar 2 dk sonra, bkz. aşağı). Kalan risk: uzun/çok kalemli mesaj tek başına 8000'i
+  aşarsa 413 → kalıcı hata → PES_EDILDI (`/pesdene` ile, prompt kısaltıldıktan sonra tekrar denenir).
+  Sonradan kısaltmak gerekirse sıra: (a) Kısa Tanım'ı prompt'tan çıkar (~300 token), (b) örnek sayısını
+  azalt, (c) `Kategoriler` sekmesindeki Dahil/Hariç metinlerini kısalt (deploy gerekmez).
+- **llmTest sonuçları (gpt-oss-20b, 2026-12-08, 6/6 doğru):** teknosadan telefon → Elektronik,
+  merchant "Teknosa" (aday firma çalıştı), 07.12, büyük alım=true; "markette 200, otobüse 15" → tek
+  `add_expenses`'te 2 kalem (Market, Ulaşım); düğün salon kaporası → Tören ve Organizasyon + Evlilik;
+  motor 6 taksit toplam 240000 → taksitli, TOTAL, Araç, büyük alım; "lif satan teyzeye 1000 tl" → çağrı
+  yok, "Sadaka ve Bağış mı Destek mi?" diye sordu; hosting → Dijital. Not: telefon "büyük alım" sayıldı
+  (model "dayanıklı varlık" dedi) — istenmiyorsa prompt'taki varlık listesinden çıkarılmalı; `item` market/
+  otobüs/hosting'de boş geldi (isteğe bağlı alan, hata değil).
+- Analiz: `Dönemler`/`Takvim` aramaları planın dediği `XLOOKUP(...,-1)` ile, tarih `INT()` ile
+  (ana tablodaki Tarih 12:00 saatli yazılıyor; gün sınırı karşılaştırması bozulmasın). XLOOKUP'ın
+  `ARRAYFORMULA` içinde dizi anahtarla çalışması gerçek Sheets'te DOĞRULANMADI (plan V5 ailesi).
+- Analiz formülü hücresi doluysa ve beklenenden farklıysa kurulum DURMAZ, ezmez, `FARK` raporlar
+  (planda HATA idi; Sheets'in formülü yeniden biçimlendirmesi yüzünden ikinci çalıştırmada yanlış
+  durma riski vardı). Analiz sekmesi ana sekmeyle aynı satır sayısına büyütülür (FILTER taşması).
+- Kurulum ön kontrolü başlıkları (`TARİH, TUTAR, FİRMA, TÜR, MALZEME, AÇIKLAMA`) `toLocaleUpperCase("tr")`
+  ile karşılaştırır ve düzeni tespit eder (A1:F1 = YENİ, D2:I2 = ESKİ; ikisi de değilse durur).
+  Kurulum öncesi/sonrası 6 veri sütununun özeti JSON olarak karşılaştırılır (düzenden bağımsız).
+- `KURULUM_SAYFALAR` const değil fonksiyon (`kurulumSayfalar_()`): Apps Script dosya yükleme sırasına
+  bağımlılık olmasın (proje kuralı).
+
+**Doğrulama:** `node --check` tüm dosyalarda geçti. Scratchpad'te (commit edilmeyen) mock-Apps-Script
+harness'ı **115/116 PASS** (tek başarısız: `Teshis.js` yorumundaki "Logger" kelimesi — kod değil, önceden
+vardı): kuru çalıştırmada SIFIR yazma; uygulama + ikinci çalıştırmanın tamamen ATLA olması; sekmelerin
+sona eklenmesi; 29 yaprak (3 çok kelimeli ad dahil) kabul, grup/eski adlar red; Takvim çakışmasız
+(Ramazan 1445 = 2024-03-11..04-09, Ramazan Bayramı 04-10..12, Kurban 06-15..19; Node ICU ile — Apps
+Script V8'de Intl umalqura desteği DOĞRULANMADI, öz-denetim desteklenmiyorsa üretimi durdurur);
+8 kolon yazımı, her taksitte Olay/Büyük Alım; şema; FUNCTION_MAP; prompt (yer tutucu kalmadı, zaman en
+sonda); `firmaAdaylari_` tablosu, 14 gün eşiği, hata→eski liste; hata sınıflaması; `teshisKategorizasyon`
+sıfır yazma. **Gerçek Sheets/Groq/Telegram testi YAPILMADI.**
+
+**Kullanıcı adımları (sıra önemli; A1 taşıması için aşağıdaki "Ana tablo A1 düzeni" bölümüne de bakın — kurulumdan sonra HEMEN deploy):** (1) elle yedek (sekme kopyaları + adlandırılmış sürüm);
+(2) editörden `kurulumKategorizasyonKuru()` → çıktıyı oku; (3) `kurulumKategorizasyonUygula()` — bu
+adımı **kod deploy'undan ÖNCE** yapın: yeni kod `Kategoriler` sekmesi yokken her mesajda hata verir
+(geçici sayılıp retry'a girer, kaybolmaz ama gecikir); eski kod yeni sekme/kolonları yok sayar, kurulum
+güvenlidir; (4) `llmTest()` ile token ölç (kapı), `llmTest_*` senaryoları, `teshisKategorizasyon()`;
+(5) ancak sonra açık talimatla `clasp push` + `deploy.ps1`. `TEST_MODE` AÇILMAMALI. Deploy
+yapılmadığı için `deploy.ps1` içindeki `$DEPLOY_ACIKLAMASI`/`$SON_DEPLOY_ZAMANI` DEĞİŞTİRİLMEDİ.
+Kurulum sonrası kullanıcının eski veriyi paralelde uyarlaması (Plan 8.2) ve ilk gerçek mesajla
+doğrulamanın script yazımını engellemediği (V1) kontrol edilmeli.
+
+### Ana tablo A1 düzeni, görünüm, Kandiller (2026-12-08, kullanıcı isteği)
+
+- **Ana tablo A1'e taşındı (kod + kurulum adımı `tasima`).** Eski: başlık D2:I2, veri D3, J/K yeni sütunlar.
+  Yeni: **başlık A1:H1, veri A2'den; A=TARİH, B=TUTAR, C=FİRMA, D=TÜR, E=MALZEME, F=AÇIKLAMA, G=Olay,
+  H=Büyük Alım** (`SHEET_LAYOUT` = {2, 1, 8}; başka kod değişmedi, hepsi sabite bağlı). Bu başlığın
+  yukarıdaki bölümlerde geçen "D:I", "D3", "J/K", "J2:K2" ifadeleri TARİHSELDİR. `kurulumAnaTabloTasi_`
+  1. satırı ve A:C'yi SİLER (içerik varsa kurulum durur; formül içeren hücre de "dolu" sayılır), Sheets
+  diğer sekmelerdeki başvuruları kendisi kaydırır. Analiz FILTER'ı `A2:H`, doğrulamalar D2:D / G2:G / H2:H.
+  **UYARI:** taşıma sonrası eski bot kodu yanlış sütuna yazar → kurulumdan hemen sonra deploy, arada mesaj yok.
+  Yarıda kalırsa (satır silindi, sütunlar silinmedi) `ss.copy()` yedeğinden dönülür.
+- **Görünüm:** başlıklar `#7030a0` zemin + beyaz kalın yazı, ana sekme + kurulum sekmelerinin tümünde
+  yazı tipi Nunito (`kurulumGorunum_`, `kurulumGorunumuYenile()`); `telegram_queue` dokunulmaz.
+- **Yerel ayar (TR) — kullanıcı kararı (2026-12-08):** Analiz formülleri kaynakta İngilizce fonksiyon adları +
+  ";" ayırıcıyla yazılıdır. `kurulumFormulYaz_` önce bunu yazar; hücre `#ERROR!`/`#HATA!` verirse "," ile
+  yeniden dener ve log'a "FARK" yazar (ikisi de olmazsa kurulum durur). İlk denemede "," yazmak
+  (Apps Script belgesindeki varsayım) kullanıcı tarafından reddedildi; hangisinin gerçekten geçerli olduğu
+  gerçek tabloda DOĞRULANMADI, yedek yol bu yüzden var. Tarih biçimi `dd.mm.yyyy` (`KURULUM_TARIH_BICIMI`).
+- **Kandiller (yeni `Kandiller` sekmesi: Kandil, Hicri Yıl, Tarih, Elle Düzeltme):** Regaip (Receb'in ilk
+  Cuma gecesi = Perşembe akşamı), Miraç (26 Receb), Berat (14 Şaban), Kadir (26 Ramazan), Mevlid (11
+  Rebiülevvel); Tarih = gecenin BAŞLADIĞI akşamın günü (kaynakların listelediği gün). Takvim'den AYRI
+  sekme çünkü Kadir Gecesi Ramazan'ın içinde (Takvim aralıkları çakışmaz varsayımıyla çalışır); Analiz'e
+  `L=Kandil` sütunu eklendi (tam gün eşleşmesi, `XLOOKUP(INT(tarih), Kandiller!C:C, Kandiller!A:A)`; Yıl→M,
+  Reel→N, Gram Altın→O, Uyarı→P). Üretim Umm al-Qura (`Intl`) ile, 2017–2100.
+  **Doğrulama:** iddef.org 2027 listesi + 2026 Regaip ile 6/6 birebir (`KANDIL_DOGRULANMIS` sabiti; saparsa
+  üretim durur); ek olarak 2025–2026 değerleri Diyanet takvimiyle hafızadan uyumlu ama kaynaktan teyit EDİLMEDİ.
+  **diyanet.gov.tr/dini-gun-geceler çapraz kontrolü YAPILAMADI:** sayfa tarihleri JavaScript ile yüklüyor,
+  indirilen HTML'de tarih yok. Diyanet takvimi Umm al-Qura'dan ±1 gün sapabilir; `Elle Düzeltme` sütunu ve
+  Tarih hücresi elle düzeltilebilir (kurulum var olan satırı ezmez).
+- **Doğrulama:** `node --check` geçti; mock harness 141/142 PASS (tek başarısız eski "Logger" yorumu):
+  taşıma (veri aynen, A:C/1. satır doluyken durma, kuru çalıştırmada sıfır yazma, ikinci çalıştırmada tekrar
+  taşımama), başlık #7030a0 + Nunito (telegram_queue hariç), Analiz 16 başlık/formüllerde ";" yok, 11 kandil
+  tarihi (2025–2027), Regaip hep Perşembe, kandil günleri benzersiz. **Gerçek Sheets'te denenmedi**
+  (deleteRow/deleteColumns, Nunito'nun listede olması, Analiz formülleri).
+
+### Retry dizisi 10 aşamaya çıktı (2026-12-08, kullanıcı kararı)
+
+`RETRY_BACKOFF_DAKIKA = [2, 4, 10, 20, 40, 60, 60, 120, 120, 240]` (dakika, **10 aşama**, toplam ≈11 sa 16 dk).
+Başına 2 ve 4 dakika eklendi: Groq'un dakikalık 8000 TPM sınırına takılan (429) istekler ilk 2–4 dakikada
+çözülsün. Bu başlığın üstündeki bölümlerde geçen "8 aşama", "10-20-40 dk ile başlar", "ilk tekrar 10 dk"
+ifadeleri TARİHSELDİR. Son aşama (10.) da başarısızsa PES_EDILDI (değişmedi). `RETRY_VADE_TOLERANSI_MS`
+(90 sn) korundu: 2 dk'lık aşamada satır en fazla 90 sn erken işlenebilir, zararsız. `gecenSureyiIfadeEt_`
+dakikaları zaten dinamik ifade eder. Eşzamanlı trigger sayısı artmaz (mesaj başına 1). Doğrulama:
+`sonrakiGecikmeDakika_(1)=2`, `sonAsamaMi_(10)=true`, `sonAsamaMi_(9)=false` (Node'da izole kontrol).
+**Deploy hazırlığı (2026-12-08):** kullanıcı "deploy aşamalarına geçebiliriz" dedi; `deploy.ps1` içinde `$DEPLOY_ACIKLAMASI` (162 karakter) ve `$SON_DEPLOY_ZAMANI` (2026-12-08 13:27) güncellendi. Betik `Read-Host` ile "onay" beklediği için ajan çalıştıramaz; kullanıcı `powershell -File .\deploy.ps1` ile kendisi çalıştırır. Kurulum (`kurulumKategorizasyonUygula`) bu tarihten ÖNCE çalıştırıldı; canlı bot deploy edilene kadar yeni tablo düzeniyle uyumsuzdu. Commit + GitHub push 2026-12-08'de kullanıcının açık isteğiyle yapıldı (dal `kategorizasyon-v2-plan`; `main`'e birleştirme/PR yapılmadı).
+
+**Prompt/Kategoriler metin ayarı (2026-12-08):** "Kuzen ziyaretinde tatlı aldım 500tl" Market yazılıyordu; `Kategoriler` sekmesinde Hediye'nin Dahil'ine (ziyarete/ikram için götürülen tatlı/çiçek) ve Market'in Hariç'ine ekleme yapıldı (yalnız sekme, kodda yok) → artık Hediye yazıyor (kullanıcı doğruladı). Karşı yön ("markette tatlı aldım" → Market) henüz denenmedi.
+
 ## Sonraki oturum için açık sorular
 
-- **Kategorizasyon v2 (2026-11-29): PLAN AŞAMASINDA, kod değişikliği YOK.** Ön plan
+- **⏰ HATIRLATMA (kullanıcı isteği, 2026-12-08) — yeni oturum açılınca ilk iş kullanıcıya hatırlat:** kullanıcı `GİDER VERİTABANI` sekmesindeki ESKİ kayıtların TÜR (kategori) değerlerini yeni 29 yaprak kategoriye elle geçirecek (Plan 8.2, "eski veriyi paralelde kendisi uyarlıyor"). Bu işlem bitmeden: eski adlı kayıtlar Analiz'de "⚠ Bilinmeyen" grup görür ve `Firmalar.js` firma→kategori ipucu (son 800 satır) eski adları taşıyabilir. Bittiğinde: `firmaListesiniYenile()` çalıştır (ipuçları güncellensin), Analiz'de "⚠ Bilinmeyen" kalmadığını kontrol et, `Endeks` (TÜFE, gram altın) ve `Dönemler`'in doldurulduğunu sor, bu notu sil.
+
+- **Kategorizasyon v2 (2026-11-29): KOD YEREL OLARAK UYGULANDI (2026-12-08), kurulum/deploy bekliyor — bkz. yukarıdaki "Kategorizasyon v2 uygulandı" bölümü; aşağıdaki "kod değişikliği YOK" ifadeleri plan aşamasına ait tarihsel notlardır.** Ön plan
   `KATEGORIZASYON_MIMARISI_PLANLAMA.md` (2026-12-08'de silindi, git `15cdf4a`'da; artık yalnız aşağıdaki uygulama planı geçerli) (29 yaprak / 10 grup, Olay-Büyük Alım alanları, 4 destek sekmesi +
   Analiz; ön plandaki Kişi alanı/Kişiler sekmesi 2026-12-08'de çıkarıldı), uygulama planı `PLAN_KATEGORIZASYON_ENTEGRASYONU.md`. Kullanıcı kararları planın 10. bölümüne işlendi
   (özet: Kategoriler sekmesi çalışma anında tek kaynak; ana sekme adı "GİDER VERİTABANI" koda sabit; yeni kolonlar

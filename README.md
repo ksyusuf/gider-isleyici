@@ -21,7 +21,7 @@ ekleyin:
 | `CHAT_ID`             | önerilir                      | Botu kullanacak kişinin Telegram chat id'si. Boş bırakılırsa **herkes** webhook URL'ine mesaj gönderip botu kullanabilir                                |
 | `TEST_MODE`           | opsiyonel                     | `"true"` verilirse prod tablo yerine `TEST_SPREADSHEET_ID` kullanılır                                                                                   |
 | `TEST_SPREADSHEET_ID` | `TEST_MODE=true` iken zorunlu | Test/kopya spreadsheet ID'si                                                                                                                            |
-| `SHEET_NAME`          | opsiyonel                     | Belirli bir sayfa (tab) adı; boşsa spreadsheet'teki ilk sayfa kullanılır                                                                                |
+| `SHEET_NAME`          | KULLANILMAZ                   | Artık okunmaz: ana sekme koda sabit `GİDER VERİTABANI` (kullanıcı silebilir)                                                                            |
 | `WEBAPP_URL`          | önerilir                      | Deploy sonrası **Manage deployments**'tan kopyaladığınız `/exec` URL'i. `kurulumWebhook()`'un doğru URL'i kullanmasını garantiler (bkz. Kurulum adım 4) |
 
 ## Kurulum
@@ -42,6 +42,30 @@ ekleyin:
    `{"ok":true, ...}` yanıtını görmelisiniz).
 5. Botu Telegram'dan test edin. Webhook'u kaldırmak isterseniz `webhookSil`
    fonksiyonunu çalıştırın.
+
+### Kategorizasyon v2 kurulumu (kod deploy'undan ÖNCE, bir kez)
+
+Kategoriler artık kodda değil `Kategoriler` sekmesindedir; kod `Kategoriler`
+sekmesi yokken hata verir. Sırayla, Apps Script editöründen:
+
+1. Elle yedek: `GİDER VERİTABANI` ve `telegram_queue` sekme kopyaları + Sürüm
+   geçmişinde adlandırılmış sürüm.
+2. `kurulumKategorizasyonKuru()` — hiçbir şey yazmaz, yapılacakları ve olası
+   hataları (başlık uyuşmazlığı vb.) listeler.
+3. `kurulumKategorizasyonUygula()` — `ss.copy()` yedeği alır; ana tabloyu eski
+   düzenden (başlık D2, veri D3) yeni düzene (başlık A1, veri A2) taşır (1. satır
+   ve A:C **boşsa** siler, doluysa durur; veri değerleri korunur ve karşılaştırılır);
+   6 sekmeyi (Kategoriler, Dönemler, Takvim, Kandiller, Endeks, Analiz) sona ekler,
+   G1:H1 başlıklarını (`Olay`, `Büyük Alım`), doğrulamaları, korumayı ve görünümü
+   (başlık rengi #7030a0, yazı tipi Nunito) kurar. Tekrar çalıştırmak güvenlidir.
+4. **Taşıma sonrası eski bot kodu yanlış sütuna yazar:** 3. adımdan hemen sonra
+   (arada Telegram'dan mesaj atmadan) `clasp push` + `deploy.ps1` (kullanıcı açıkça isterse).
+
+Yardımcılar: `kurulumTakvimUzat()` (Takvim'i 2100'e tamamlar),
+`kurulumDogrulamalariYenile()` (`OLAYLAR` değişince / sayfa büyüyünce),
+`kurulumGorunumuYenile()` (başlık rengi + Nunito'yu yeniden uygular),
+`firmaListesiniYenile()` (bilinen firma listesini hemen yeniler),
+`teshisKategorizasyon()` (salt-okunur tutarlılık raporu).
 
 ## Sorun giderme — `webhookDurumu()`
 
@@ -107,8 +131,12 @@ bir alt dizin olsa da bunu değiştirmez — clasp `rootDir: ""` +
 
 | Dosya                     | İçerik                                                                                                                 |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `Config.js`               | `CONFIG`, `TIME_ZONE`, `SHEET_LAYOUT`, `TOOLS` (LLM function declarations)                                          |
-| `Expenses.js`             | Sheets D:I yazma/okuma/sıralama yardımcıları + `harcamaEkle` / `sonHarcamalariGetir` / `sonHarcamalariTopla`           |
+| `Config.js`               | `CONFIG`, `TIME_ZONE`, `SHEET_LAYOUT`, `ANA_SAYFA_ADI`, `OLAYLAR`, `llmToolsOlustur_` (LLM function declarations)    |
+| `Kategoriler.js`          | `kategoriKatalogu_()`: `Kategoriler` sekmesinden aktif yapraklar (prompt, şema enum'u ve doğrulamanın tek kaynağı)     |
+| `Firmalar.js`             | Bilinen firma listesi (Script Properties önbelleği, 14 gün) + `firmaAdaylari_` (mesaja göre ≤5 aday)                   |
+| `Kurulum.js`              | Kategorizasyon v2 kurulum fonksiyonları (`kurulumKategorizasyonKuru/Uygula`, `KATEGORI_TOHUM`)                         |
+| `Teshis.js`               | Salt-okunur teşhis fonksiyonları (`teshis*`, `teshisKategorizasyon`)                                                   |
+| `Expenses.js`             | Sheets A:H yazma/okuma/sıralama yardımcıları + `harcamaEkle` / `taksitliHarcamaEkle` / `sonHarcamalariGetir` / `sonHarcamalariTopla` |
 | `Logging.js`              | Ortak loglama (`log_`, `logHata_`)                                                                                     |
 | `LLM.js`                  | `FUNCTION_MAP`, sağlayıcıdan bağımsız LLM çekirdeği (systemInstruction, Katman 1 tekrar deneme, hata sınıflandırma, `mesajiIsleVeYanitla_`) |
 | `LLMGroq.js`              | Groq adaptörü (OpenAI uyumlu `chat/completions`; yanıtı ortak `parts` biçimine normalize eder)                          |
@@ -121,8 +149,8 @@ bir alt dizin olsa da bunu değiştirmez — clasp `rootDir: ""` +
 
 ## Sheets sütun sözleşmesi
 
-`D:I` sütunları → `TARİH, TUTAR, FİRMA, TÜR, MALZEME, AÇIKLAMA`; veri
-`Config.js` içindeki `SHEET_LAYOUT.START_ROW` (varsayılan `3`) satırından
+`A:H` sütunları → `TARİH, TUTAR, FİRMA, TÜR, MALZEME, AÇIKLAMA, OLAY, BÜYÜK ALIM`; başlık 1. satırda, veri
+`Config.js` içindeki `SHEET_LAYOUT.START_ROW` (varsayılan `2`) satırından
 itibaren yazılır ve her eklemeden sonra tablo TARİH sütununa göre azalan
 sıralanır (en güncel tarih her zaman en üstte). Kendi tablonuz farklı bir
 satır/sütundan başlıyorsa `Config.js` içindeki `SHEET_LAYOUT` sabitini
@@ -133,7 +161,9 @@ güncellemeniz yeterlidir.
 `clasp push` sonrası kendi hesabınızda boş bir "test spreadsheet" oluşturup
 ID'sini `TEST_SPREADSHEET_ID`'ye, `TEST_MODE`'u `"true"`'ya ayarlarsanız bot
 gerçek tabloya hiç dokunmadan çalışır. Prod'a almadan önce `TEST_MODE`'u
-kaldırmayı (veya `"false"` yapmayı) unutmayın.
+kaldırmayı (veya `"false"` yapmayı) unutmayın. **Kategorizasyon v2 için bu mod
+kullanılmaz** (karar S16): `TEST_MODE`'u açmayın; canlı Web App de onu okur ve
+gerçek harcamaları yanlış tabloya yazar.
 
 ## clasp.json
 
