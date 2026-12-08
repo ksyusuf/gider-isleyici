@@ -40,19 +40,20 @@ GENİŞLEMEZ. Kısıtlar:
   sebebi + ajan teşhis fonksiyonları"). Başka hiçbir fonksiyon uzaktan çalıştırılmaz —
   veri silme/yazma kabul edilemez.
 
-**Deploy betiği açıklaması ve zaman damgası (kullanıcı kuralı, 2026-11-11):**
-her agentic çalışma tamamlandığında `deploy.ps1` içindeki `$DEPLOY_ACIKLAMASI`
-son yapılan işi kelimesi kelimesine özetleyecek şekilde güncellenir (en fazla
-200 karakter; boş bırakılmaz). `$SON_DEPLOY_ZAMANI` da ilgili gün ve saatle,
-`yyyy-MM-dd HH:mm` dakika hassasiyetinde güncellenir. Bu dosya güncellemesi
-tek başına deploy izni değildir; deploy ve commit yalnızca geliştirici açıkça
-isterse yapılır. Geliştirici commit ister ve deploy da açıkça yapılacaksa,
-`$SON_DEPLOY_ZAMANI` commit'in tarih/saatine ayarlanır. Google, Apps Script
-API'sinde dağıtım `description` alanı için bir üst sınır yayımlamıyor (resmi
-`DeploymentConfig` referansında yalnızca "The description for this deployment."
-yazıyor; sınırı denemek canlı dağıtıma yeni versiyon bastığı için denenmedi) —
-200 karakter bu yüzden kullanıcı kararıyla seçilmiş okunabilirlik sınırıdır ve
-betik fazlasını `...` ile kırpar.
+**Deploy betiği açıklaması ve zaman damgası (kullanıcı kuralı, 2026-12-01):**
+`deploy.ps1` içindeki `$DEPLOY_ACIKLAMASI` ve `$SON_DEPLOY_ZAMANI` yalnızca
+geliştirici açıkça deploy istediğinde güncellenir. Sıradan bir kod/dosya
+değişikliği veya agentic çalışmanın tamamlanması bu değerleri değiştirme yetkisi
+vermez; açık deploy talebi yoksa ikisi de aynen korunur. Bu metadata'yı
+güncellemek de tek başına deploy izni değildir. Deploy açıkça istendiğinde
+açıklama yapılan işi özetler, 200 karakteri aşmaz ve boş bırakılmaz; zaman
+`yyyy-MM-dd HH:mm` dakika hassasiyetinde ayarlanır. Geliştirici commit ve deploy
+işlemlerini birlikte açıkça isterse `$SON_DEPLOY_ZAMANI` commit'in tarih/saatine
+ayarlanır. Google, Apps Script API'sinde dağıtım `description` alanı için bir
+üst sınır yayımlamıyor (resmi `DeploymentConfig` referansında yalnızca "The
+description for this deployment." yazıyor; sınırı denemek canlı dağıtıma yeni
+versiyon bastığı için denenmedi) — 200 karakter bu yüzden kullanıcı kararıyla
+seçilmiş okunabilirlik sınırıdır ve betik fazlasını `...` ile kırpar.
 
 ## Hafıza (memory) bootstrap — başka bilgisayar / yeni oturum için
 
@@ -1612,20 +1613,27 @@ açar). Ajan bunları kendi başına yapmaz. Son çare: kullanıcı editörden �
 ## Sonraki oturum için açık sorular
 
 - **Kategorizasyon v2 (2026-11-29): PLAN AŞAMASINDA, kod değişikliği YOK.** Ön plan
-  `KATEGORIZASYON_MIMARISI_PLANLAMA.md` (29 yaprak / 10 grup, Kişi-Olay-Büyük Alım alanları, 5 destek sekmesi +
-  Analiz), uygulama planı `PLAN_KATEGORIZASYON_ENTEGRASYONU.md`. Kullanıcı kararları planın 10. bölümüne işlendi
+  `KATEGORIZASYON_MIMARISI_PLANLAMA.md` (2026-12-08'de silindi, git `15cdf4a`'da; artık yalnız aşağıdaki uygulama planı geçerli) (29 yaprak / 10 grup, Olay-Büyük Alım alanları, 4 destek sekmesi +
+  Analiz; ön plandaki Kişi alanı/Kişiler sekmesi 2026-12-08'de çıkarıldı), uygulama planı `PLAN_KATEGORIZASYON_ENTEGRASYONU.md`. Kullanıcı kararları planın 10. bölümüne işlendi
   (özet: Kategoriler sekmesi çalışma anında tek kaynak; ana sekme adı "GİDER VERİTABANI" koda sabit; yeni kolonlar
-  J=Kişi, K=Olay, L=Büyük Alım; Büyük Alım'da SAYISAL EŞİK YOK, LLM varlık türü listesine göre işaretler; eski/yeni
+  J=Olay, K=Büyük Alım; Büyük Alım'da SAYISAL EŞİK YOK, LLM varlık türü listesine göre işaretler; eski/yeni
   kayıt ayrımı ve pasif kategori satırı YOK, kullanıcı eski veriyi paralelde kendisi uyarlıyor; token optimizasyonu
   şimdilik yok, öncelik doğru çıktı). Plan main `7153609` ("prompt iyileştirme": döviz kuralı, açık alan
-  yönergeleri, yeni örnekler) ile karşılaştırılıp güncellendi; bu prompt bölümleri v2'de korunur. S20 kararı: alıcı
-  yalnızca `person`'a yazılır, `note`'a alıcı yazdıran kural kaldırılır.
-  **⛔ ENGEL (kullanıcı kuralı):** planın 11. bölümündeki "firma tanıma / F kolonundan kendini geliştiren bilinen firma
-  listesi" tartışması netleşip kararları plana işlenmeden geliştiricinin uygulama onayı KABUL EDİLMEZ — onay gelse
-  bile önce bu konu tartışılır.
+  yönergeleri, yeni örnekler) ile karşılaştırılıp güncellendi; bu prompt bölümleri v2'de korunur. S20 kararı (2026-12-08, önceki
+  karar geri alındı): Kişi alanı/tablosu/`person` parametresi YOK; alıcı `7153609`'daki kuralla `note`'a yazılmaya
+  devam eder, kişi bazlı analiz gerekirse `note` metninden sonradan çıkarılır (gerekirse serbest metin Kişi kolonu L olarak eklenir).
+  **Firma tanıma tartışması KAPANDI (2026-12-07, plan Bölüm 11'e işlendi; önceki ⛔ engel kalktı):** son 800 satırdan (`F3:G802`) benzersiz
+  firma + en sık kategori ipucu (`Koton (Giyim)`), Script Properties `FIRMA_LISTESI`'nde tarihli önbellek (normal istek
+  yalnız Properties okur; 14 günden eskiyse tembel yenileme, periyodik trigger yok, elle `firmaListesiniYenile()`),
+  her istekte KOD mesaja göre en olası ≤5 firma adayını (kelime-önek eşleşmesi, regex yok) seçip yalnız onları prompt'a ekler (tüm liste gönderilmez), firma için `harfBuyukYap_` KALKAR, takma ad/"firma algılanmadı" uyarısı/hatalı ad pekiştirme/ölçüm YOK, kullanıcı açık
+  kategori belirtirse o esas, gizlilik sorun değil. Uygulama için yine de kullanıcının açık onayı gerekir.
   Planlama sırasında bulunan kritik nokta: `harcamaEkle`/`taksitliHarcamaEkle` kategoriyi `harfBuyukYap_` ile
   normalize ettiği için "Tören ve Organizasyon" gibi içinde "ve" geçen adlar `dogrulaKategori_`'de reddedilir.
   Uygulamada kategori doğrulaması `===` ile yapılmalı.
+  **Test ortamı kararı (2026-12-08, plan S16):** ayrı test spreadsheet'i ve `TEST_MODE` provası YOK; kurulum/kod doğrudan
+  prod spreadsheet'inde çalışır, tek koşul mevcut verinin bozulmaması. Yedek: kullanıcı `GİDER VERİTABANI` ve `telegram_queue`
+  sekmelerinin kopyasını alır + adlandırılmış sürüm; kurulum ayrıca `ss.copy()` yapar. `TEST_MODE` Script Property'si açılmamalı
+  (canlı Web App de okur).
 
 - **[GEÇİCİ NOT — iş bitince SİL] `clasp run-function` kurulumu bekliyor:** `clasp run teshisRapor`
   şu an "Unable to run script function" veriyor (Teshis.js + executionApi uzakta mevcut; büyük olasılıkla
